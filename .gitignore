@@ -14,5 +14,7 @@ playwright-report/
 test-results/
 perfectdf/web/static/vendor/pdfjs/
 .cache/
+build/
+*.egg-info/
 perfectdf/web/static/vendor/ocr/
 perfectdf/web/static/vendor/office/

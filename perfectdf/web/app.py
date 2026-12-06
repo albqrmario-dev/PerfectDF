@@ -2,13 +2,17 @@
 
 import json
 import logging
+import re
+import unicodedata
+from importlib.metadata import distribution
 from pathlib import Path
 import tempfile
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.requests import Request
 
@@ -60,7 +64,14 @@ for resource_name in ("sources", "licenses"):
 
 @app.get("/LICENSE", include_in_schema=False)
 def project_license() -> FileResponse:
-    return FileResponse(PROJECT_DIR / "LICENSE", media_type="text/plain")
+    path = PROJECT_DIR / "LICENSE"
+    if not path.is_file():
+        package = distribution("perfectdf")
+        path = next(
+            package.locate_file(file) for file in package.files or []
+            if str(file).endswith(".dist-info/licenses/LICENSE")
+        )
+    return FileResponse(path, media_type="text/plain")
 
 
 @app.exception_handler(HTTPException)
@@ -92,6 +103,32 @@ async def generic_exception_handler(
     return JSONResponse(
         status_code=500,
         content={"erro": "Ocorreu um erro interno ao processar a operação solicitada."},
+    )
+
+
+def _parsear_paginas_http(texto: str) -> list[int]:
+    """Converte erros de seleção de páginas em erros de entrada da API."""
+    try:
+        return parsear_paginas(texto)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _resposta_pdf(conteudo: bytes, nome: str) -> Response:
+    """Entrega PDFs com nome seguro e suporte a Unicode no download."""
+    nome = nome.replace("\\", "/").rsplit("/", 1)[-1]
+    nome = "".join(c for c in nome if not unicodedata.category(c).startswith("C"))
+    nome = nome or "documento.pdf"
+    ascii_nome = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
+    ascii_nome = re.sub(r'[^a-zA-Z0-9._ -]', "_", ascii_nome) or "documento.pdf"
+    disposition = (
+        f'attachment; filename="{ascii_nome}"; '
+        f"filename*=UTF-8''{quote(nome, safe='')}"
+    )
+    return Response(
+        content=conteudo,
+        media_type="application/pdf",
+        headers={"Content-Disposition": disposition},
     )
 
 
@@ -151,8 +188,10 @@ def ping() -> dict[str, str]:
 
 
 @app.get("/")
-def index() -> FileResponse:
+def index() -> Response:
     """Serve a página inicial."""
+    if not (STATIC_DIR / "vendor/mupdf/mupdf.js").is_file():
+        return RedirectResponse("/docs")
     return FileResponse(STATIC_DIR / "index.html")
 
 
@@ -203,7 +242,7 @@ async def rota_girar_paginas(
             doc.close()
 
         lista_paginas = (
-            parsear_paginas(paginas) if paginas.strip() else list(range(1, total + 1))
+            _parsear_paginas_http(paginas) if paginas.strip() else list(range(1, total + 1))
         )
         try:
             girar_paginas(str(inp), paginas=lista_paginas, graus=graus, saida=str(out))
@@ -212,13 +251,7 @@ async def rota_girar_paginas(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="girado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"girado_{arquivo.filename}")
 
 
 @app.post("/api/paginas/extrair")
@@ -232,7 +265,7 @@ async def rota_extrair_paginas(
         out = Path(tmpdir) / "output.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        lista_paginas = parsear_paginas(paginas)
+        lista_paginas = _parsear_paginas_http(paginas)
         if not lista_paginas:
             raise HTTPException(
                 status_code=400, detail="Nenhuma página válida especificada."
@@ -245,13 +278,7 @@ async def rota_extrair_paginas(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="extraido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"extraido_{arquivo.filename}")
 
 
 @app.post("/api/paginas/excluir")
@@ -265,7 +292,7 @@ async def rota_excluir_paginas(
         out = Path(tmpdir) / "output.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        lista_paginas = parsear_paginas(paginas)
+        lista_paginas = _parsear_paginas_http(paginas)
         if not lista_paginas:
             raise HTTPException(
                 status_code=400,
@@ -279,13 +306,7 @@ async def rota_excluir_paginas(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="excluido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"excluido_{arquivo.filename}")
 
 
 @app.post("/api/paginas/reordenar")
@@ -306,13 +327,7 @@ async def rota_reordenar_paginas(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="reordenado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"reordenado_{arquivo.filename}")
 
 
 @app.post("/api/paginas/juntar")
@@ -341,13 +356,7 @@ async def rota_juntar_pdfs(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": 'attachment; filename="documento_juntado.pdf"'
-        },
-    )
+    return _resposta_pdf(conteudo, "documento_juntado.pdf")
 
 
 @app.post("/api/anotacoes/marca-dagua")
@@ -365,7 +374,7 @@ async def rota_marca_dagua(
         out = Path(tmpdir) / "output.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        pags = parsear_paginas(paginas) if paginas.strip() else None
+        pags = _parsear_paginas_http(paginas) if paginas.strip() else None
         try:
             adicionar_marca_dagua(
                 caminho=str(inp),
@@ -381,13 +390,7 @@ async def rota_marca_dagua(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="marcadagua_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"marcadagua_{arquivo.filename}")
 
 
 @app.post("/api/anotacoes/numerar")
@@ -405,7 +408,7 @@ async def rota_numerar_paginas(
         out = Path(tmpdir) / "output.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        pags = parsear_paginas(paginas) if paginas.strip() else None
+        pags = _parsear_paginas_http(paginas) if paginas.strip() else None
         try:
             numerar_paginas(
                 caminho=str(inp),
@@ -421,13 +424,7 @@ async def rota_numerar_paginas(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="numerado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"numerado_{arquivo.filename}")
 
 
 @app.post("/api/anotacoes/nota")
@@ -457,13 +454,7 @@ async def rota_adicionar_nota(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="com_nota_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"com_nota_{arquivo.filename}")
 
 
 @app.post("/api/anotacoes/destacar")
@@ -481,7 +472,7 @@ async def rota_destacar_texto(
         out = Path(tmpdir) / "output.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        pags = parsear_paginas(paginas) if paginas.strip() else None
+        pags = _parsear_paginas_http(paginas) if paginas.strip() else None
         try:
             destacar_texto(
                 caminho=str(inp),
@@ -497,13 +488,7 @@ async def rota_destacar_texto(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="destacado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"destacado_{arquivo.filename}")
 
 
 @app.post("/api/formularios/listar")
@@ -550,13 +535,7 @@ async def rota_preencher_formulario(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="preenchido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"preenchido_{arquivo.filename}")
 
 
 @app.post("/api/formularios/achatar")
@@ -576,13 +555,7 @@ async def rota_achatar_formulario(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="achatado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"achatado_{arquivo.filename}")
 
 
 @app.post("/api/texto/extrair")
@@ -595,7 +568,7 @@ async def rota_extrair_texto(
         inp = Path(tmpdir) / "input.pdf"
         await _salvar_e_validar_upload_pdf(arquivo, inp)
 
-        pags = parsear_paginas(paginas) if paginas.strip() else None
+        pags = _parsear_paginas_http(paginas) if paginas.strip() else None
         try:
             texto = extrair_texto(str(inp), paginas=pags)
         except ValueError as e:
@@ -637,13 +610,7 @@ async def rota_adicionar_texto(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="texto_inserido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"texto_inserido_{arquivo.filename}")
 
 
 @app.post("/api/metadados/editar")
@@ -677,13 +644,7 @@ async def rota_editar_metadados(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="metadados_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"metadados_{arquivo.filename}")
 
 
 @app.post("/api/compressao/comprimir")
@@ -704,13 +665,7 @@ async def rota_comprimir_pdf(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="comprimido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"comprimido_{arquivo.filename}")
 
 
 @app.post("/api/seguranca/proteger")
@@ -738,13 +693,7 @@ async def rota_proteger_pdf(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="protegido_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"protegido_{arquivo.filename}")
 
 
 @app.post("/api/seguranca/remover-senha")
@@ -774,13 +723,7 @@ async def rota_remover_senha(
 
         conteudo = out.read_bytes()
 
-    return Response(
-        content=conteudo,
-        media_type="application/pdf",
-        headers={
-            "Content-Disposition": f'attachment; filename="desbloqueado_{arquivo.filename}"'
-        },
-    )
+    return _resposta_pdf(conteudo, f"desbloqueado_{arquivo.filename}")
 
 
 @app.post("/api/processar")

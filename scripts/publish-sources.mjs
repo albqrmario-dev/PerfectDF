@@ -35,8 +35,8 @@ export async function publishSources() {
   await copyFile('THIRD_PARTY.md', 'dist/licenses/THIRD_PARTY.md');
   // Explicit allowlist: never archive the working directory, Git metadata or caches.
   const entries = ['LICENSE', 'THIRD_PARTY.md', 'README.md', 'package.json', 'package-lock.json',
-    'requirements.txt', 'requirements-dev.txt', 'pytest.ini', 'vercel.json', 'playwright.config.mjs',
-    'scripts', 'perfectdf', 'tests', 'docs', 'licenses', '.gitignore'];
+    'requirements.txt', 'requirements-dev.txt', 'constraints-python.txt', 'pyproject.toml', 'pytest.ini', 'vercel.json', 'playwright.config.mjs',
+    'scripts', 'perfectdf', 'tests', 'benchmarks', 'playwright.benchmark.config.mjs', 'docs', 'licenses', '.github', '.gitignore'];
   execFileSync('tar', ['-czf', 'dist/sources/perfectdf-source.tar.gz',
     '--exclude=__pycache__', '--exclude=*.pyc', '--exclude=.env', '--exclude=.env.*',
     '--exclude=*.pem', '--exclude=*.key', '--exclude=.DS_Store', '--exclude=perfectdf/web/static/vendor/mupdf',

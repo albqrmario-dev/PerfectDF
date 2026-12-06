@@ -18,7 +18,7 @@
     <header class="app-header">
       <a class="brand" href="#" aria-label="PerfectDF, início">
         <span class="brand-mark"><img class="brand-logo-on-light" src="/static/img/perfectdflogomonograma.png" alt="" width="96" height="64"><img class="brand-logo-on-dark" src="/static/img/monogram-on-dark.svg" alt="" width="48" height="48"></span>
-        <span class="brand-name" aria-hidden="true">erfectDF</span>
+        <span class="brand-name" aria-hidden="true">PerfectDF</span>
       </a>
 
       <span class="header-caption">Editor de PDF</span><div class="header-status"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg><span id="api-status-badge" class="badge">Processamento local</span></div>
@@ -412,20 +412,20 @@
             <p id="file-meta">Tamanho: 0 KB | Páginas: 0</p>
           </div>
         </div>
-        <button id="btn-remove-file" class="btn btn-text" title="Remover arquivo">&times;</button>
+        <button id="btn-remove-file" class="btn btn-text" title="Remover arquivo" aria-label="Remover arquivo">&times;</button>
       </div>
       </section>
       <section class="tool-gallery" aria-labelledby="tool-gallery-title">
         <div class="welcome-tools-heading"><div><h2 id="tool-gallery-title">O que vamos fazer hoje?</h2><p>Escolha uma ferramenta para trabalhar no seu PDF.</p></div><span>Seu arquivo fica no seu dispositivo.</span></div>
         <nav class="tool-cards" aria-label="Categorias de ferramentas">
-          <button class="tool-card tab-btn active" type="button" data-tab="tab-paginas" aria-label="Páginas"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M8 13h8M8 17h6"/></svg></span><span class="tool-card-copy"><strong>Páginas</strong><span>Gire, extraia, remova ou reordene páginas.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-texto" aria-label="Texto"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M8 13h8M8 17h8"/></svg></span><span class="tool-card-copy"><strong>Texto</strong><span>Edite, adicione ou extraia o texto do PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-anotacoes" aria-label="Anotações e assinaturas"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m4 16 10.5-10.5a2.12 2.12 0 0 1 3 3L7 19H4v-3Z"/><path d="m13 7 4 4"/></svg></span><span class="tool-card-copy"><strong>Anotações e assinaturas</strong><span>Assine, destaque e faça suas anotações.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-formularios" aria-label="Formulários"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 8h8M8 12h2m3 0h3M8 16h2m3 0h3"/></svg></span><span class="tool-card-copy"><strong>Formulários</strong><span>Preencha e finalize os campos do PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-seguranca" aria-label="Proteção e tamanho"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="tool-card-copy"><strong>Proteção e tamanho</strong><span>Comprima o arquivo ou gerencie sua senha.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-juntar" aria-label="Juntar PDFs"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M8 7h12v14H8zM4 17V3h12"/><path d="M11 11h6M11 15h6"/></svg></span><span class="tool-card-copy"><strong>Juntar PDFs</strong><span>Reúna seus arquivos em um só documento.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-conversao" aria-label="Converter arquivos"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></span><span class="tool-card-copy"><strong>Converter arquivos</strong><span>Transforme PDFs em imagens ou texto e imagens em PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
-          <button class="tool-card tab-btn" type="button" data-tab="tab-revisao" aria-label="Comparar e processar em lote"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 4h7v16H3zM14 4h7v16h-7zM6 8h1m10 0h1M6 12h1m10 0h1M6 16h1m10 0h1"/></svg></span><span class="tool-card-copy"><strong>Comparar e processar em lote</strong><span>Revise alterações e execute sequências em vários PDFs.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn active" type="button" data-tab="tab-paginas"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M8 13h8M8 17h6"/></svg></span><span class="tool-card-copy"><strong>Páginas</strong><span id="tab-paginas-description">Gire, extraia, remova ou reordene páginas.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-texto"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 3h8l4 4v14H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h4M8 13h8M8 17h8"/></svg></span><span class="tool-card-copy"><strong>Texto</strong><span id="tab-texto-description">Edite, adicione ou extraia o texto do PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-anotacoes"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="m4 16 10.5-10.5a2.12 2.12 0 0 1 3 3L7 19H4v-3Z"/><path d="m13 7 4 4"/></svg></span><span class="tool-card-copy"><strong>Anotações e assinaturas</strong><span id="tab-anotacoes-description">Assine, destaque e faça suas anotações.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-formularios"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 8h8M8 12h2m3 0h3M8 16h2m3 0h3"/></svg></span><span class="tool-card-copy"><strong>Formulários</strong><span id="tab-formularios-description">Preencha e finalize os campos do PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-seguranca"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="tool-card-copy"><strong>Proteção e tamanho</strong><span id="tab-seguranca-description">Comprima o arquivo ou gerencie sua senha.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-juntar"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M8 7h12v14H8zM4 17V3h12"/><path d="M11 11h6M11 15h6"/></svg></span><span class="tool-card-copy"><strong>Juntar PDFs</strong><span id="tab-juntar-description">Reúna seus arquivos em um só documento.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-conversao"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></span><span class="tool-card-copy"><strong>Converter arquivos</strong><span id="tab-conversao-description">Transforme PDFs em imagens ou texto e imagens em PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-revisao"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 4h7v16H3zM14 4h7v16h-7zM6 8h1m10 0h1M6 12h1m10 0h1M6 16h1m10 0h1"/></svg></span><span class="tool-card-copy"><strong>Comparar e processar em lote</strong><span id="tab-revisao-description">Revise alterações e execute sequências em vários PDFs.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
         </nav>
       </section>
       <section class="viewer-workspace" aria-label="Documento PDF">
@@ -473,29 +473,29 @@
         <div class="toolbar-group">
           <button id="btn-prev-page" class="btn btn-tool" title="Página Anterior" aria-label="Página anterior"><svg viewBox="0 0 24 24" fill="none"><path d="m14.5 5-7 7 7 7"/></svg></button>
           <span class="page-indicator">
-            Página <input type="number" id="input-page-num" min="1" value="1"> de <span id="span-page-count">1</span>
+            Página <input type="number" id="input-page-num" min="1" value="1" aria-label="Página exibida"> de <span id="span-page-count">1</span>
           </span>
           <button id="btn-next-page" class="btn btn-tool" title="Próxima Página" aria-label="Próxima página"><svg viewBox="0 0 24 24" fill="none"><path d="m9.5 5 7 7-7 7"/></svg></button>
         </div>
 
         <div class="toolbar-group">
-          <button id="btn-zoom-out" class="btn btn-tool" title="Reduzir Zoom">-</button>
+          <button id="btn-zoom-out" class="btn btn-tool" title="Reduzir Zoom" aria-label="Reduzir zoom">-</button>
           <span id="span-zoom-level" class="zoom-level">100%</span>
-          <button id="btn-zoom-in" class="btn btn-tool" title="Aumentar Zoom">+</button>
+          <button id="btn-zoom-in" class="btn btn-tool" title="Aumentar Zoom" aria-label="Aumentar zoom">+</button>
           <button id="btn-rotate" class="btn btn-tool" title="Girar Visualização 90°" aria-label="Girar visualização"><svg viewBox="0 0 24 24" fill="none"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 11.8-2L20 12M4 12l2.7 5a7 7 0 0 0 11.8-2"/></svg><span>Girar</span></button>
         </div>
       </div>
 
-      <div id="canvas-container" class="canvas-container">
-        <div class="pdf-page-surface"><canvas id="pdf-canvas"></canvas><div id="signature-layer"></div><div id="content-placement-layer"></div><div id="region-layer" aria-label="Área de seleção no documento"></div><div id="text-target-layer" role="group" aria-label="Linhas de texto editáveis"></div></div>
+      <div id="canvas-container" class="canvas-container" tabindex="0" role="region" aria-label="Página do documento; use as setas para rolar">
+        <div class="pdf-page-surface"><canvas id="pdf-canvas" role="img" aria-label="Prévia visual da página do PDF"></canvas><div id="signature-layer"></div><div id="content-placement-layer"></div><div id="region-layer" role="group" aria-label="Área de seleção no documento"></div><div id="text-target-layer" role="group" aria-label="Linhas de texto editáveis"></div></div>
       </div>
     </section>
-      <div id="feedback-message" class="feedback-message hidden" role="status" aria-live="polite"></div>
+      <div id="feedback-message" class="feedback-message hidden" role="status" aria-live="polite" aria-atomic="true"></div>
 
-      <div id="text-result-box" class="text-result-box hidden">
+      <div id="text-result-box" class="text-result-box hidden" role="region" aria-labelledby="text-result-title" tabindex="-1">
         <div class="text-result-header">
           <h4 id="text-result-title">Resultado</h4>
-          <button id="btn-close-text-result" class="btn btn-text">&times;</button>
+          <button id="btn-close-text-result" class="btn btn-text" aria-label="Fechar resultado">&times;</button>
         </div>
         <pre id="text-result-content"></pre>
       </div>

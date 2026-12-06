@@ -1,8 +1,10 @@
-const initializePerfectDF = () => {
-  if (window.pdfjsLib) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = "/static/vendor/pdfjs/pdf.worker.min.mjs";
-  }
+import { createEditingHistory } from './editing-history.js';
+import { createOperationController } from './operation-controller.js';
+import { createDocumentViewer } from './document-viewer.js';
+import { createFormEditor } from './form-editor.js';
+import { createTextEditor } from './text-editor.js';
 
+const initializePerfectDF = () => {
   const badge = document.getElementById("api-status-badge");
   const dropZone = document.getElementById("drop-zone");
   const fileInput = document.getElementById("file-input");
@@ -29,60 +31,31 @@ const initializePerfectDF = () => {
   const btnCloseTextResult = document.getElementById("btn-close-text-result");
 
   const viewerSection = document.getElementById("viewer-section");
-  const btnPrevPage = document.getElementById("btn-prev-page");
-  const btnNextPage = document.getElementById("btn-next-page");
-  const inputPageNum = document.getElementById("input-page-num");
-  const spanPageCount = document.getElementById("span-page-count");
-  const btnZoomIn = document.getElementById("btn-zoom-in");
-  const btnZoomOut = document.getElementById("btn-zoom-out");
-  const spanZoomLevel = document.getElementById("span-zoom-level");
-  const btnRotate = document.getElementById("btn-rotate");
-  const pdfCanvas = document.getElementById("pdf-canvas");
-
   const tabBtns = document.querySelectorAll(".tab-btn");
   const tabPanes = document.querySelectorAll(".tab-pane");
   let activeTabId = "tab-paginas";
 
-  const applyPreview = document.getElementById('btn-aplicar-previa');
-  const undoButton = document.getElementById('btn-desfazer');
-  const redoButton = document.getElementById('btn-refazer');
-  const restoreButton = document.getElementById('btn-restaurar');
-  const cancelButton = document.getElementById('btn-cancelar');
-  let sessionOriginal = null, undoFiles = [], redoFiles = [];
   let pageOrganizer = null;
-  function updateHistory() {
-    const busy = Boolean(activeJob);
-    applyPreview.disabled = !canDownloadPreview();
-    undoButton.disabled = busy || !undoFiles.length;
-    redoButton.disabled = busy || !redoFiles.length;
-    restoreButton.disabled = busy || !sessionOriginal || sessionOriginal === currentFile;
-    cancelButton.disabled = !busy;
-    document.getElementById('history-status').textContent = currentFile
-      ? `${undoFiles.length} alteração(ões) disponível(is) para desfazer. Histórico limitado a 10 etapas e 100 MB; original preservado.` : '';
-  }
-  function trimHistory() {
-    while (undoFiles.length > 10 || undoFiles.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) undoFiles.shift();
-  }
-  applyPreview.addEventListener('click', async () => {
-    if (!canDownloadPreview()) return;
-    const next = new File([previewBlob], previewDownloadName || currentFile.name, { type: 'application/pdf' });
-    undoFiles.push(currentFile); redoFiles = []; trimHistory();
-    await handleFile(next, true);
-    showFeedback('Alterações aplicadas. Escolha a próxima ferramenta ou baixe o documento atual.', 'success');
+  const operations = createOperationController({
+    context: () => ({ revision: editRevision, source: currentFile, tool: getActiveOperationKey(), tab: activeTabId, officeSource: officeFile }),
+    cancelled: job => {
+      if (job) reviewTools?.cancelled(job);
+      previewIsGenerating = false;
+      if (job?.tab === 'tab-conversao') document.getElementById('conversion-progress').textContent = '';
+      if (job && viewer.loading) viewer.dispose();
+    },
   });
-  undoButton.addEventListener('click', () => {
-    if (activeJob || !undoFiles.length) return;
-    redoFiles.push(currentFile); handleFile(undoFiles.pop(), true);
+  const history = createEditingHistory({
+    controls: {
+      apply: document.getElementById('btn-aplicar-previa'), undo: document.getElementById('btn-desfazer'),
+      redo: document.getElementById('btn-refazer'), restore: document.getElementById('btn-restaurar'),
+      cancel: document.getElementById('btn-cancelar'), status: document.getElementById('history-status'),
+    },
+    file: () => currentFile, busy: () => Boolean(operations.active), canApply: canDownloadPreview,
+    preview: () => ({ blob: previewBlob, name: previewDownloadName }), open: handleFile, feedback: showFeedback,
   });
-  redoButton.addEventListener('click', () => {
-    if (activeJob || !redoFiles.length) return;
-    undoFiles.push(currentFile); trimHistory(); handleFile(redoFiles.pop(), true);
-  });
-  restoreButton.addEventListener('click', () => {
-    if (activeJob || !sessionOriginal) return;
-    undoFiles.push(currentFile); redoFiles = []; trimHistory(); handleFile(sessionOriginal, true);
-  });
-  cancelButton.addEventListener('click', () => {
+  function updateHistory() { history.sync(); }
+  document.getElementById('btn-cancelar').addEventListener('click', () => {
     discardPreview(); updatePrimaryAction();
     showFeedback('Operação cancelada. O documento atual foi preservado.', 'info');
   });
@@ -104,24 +77,27 @@ const initializePerfectDF = () => {
   let previewChangedDuringRequest = false;
   let previewRequestId = 0;
   let currentViewMode = "none";
-  let currentPdfDoc = null;
-  let currentPageNum = 1;
-  let currentScale = 1.0;
-  let currentRotation = 0;
-  let isRendering = false;
-  let pendingPageNum = null;
-  let currentRenderTask = null;
-  let viewerLoadingTask = null, viewerGeneration = 0, documentGeneration = 0, viewSelection = 0;
-  let viewerDisposal = Promise.resolve();
-  let activeJob = null;
+  let documentGeneration = 0, viewSelection = 0;
+  const viewer = createDocumentViewer({
+    pdfjs: window.pdfjsLib, loaded: updatePreviewControls, feedback: showFeedback,
+    rendered(viewport, nativeViewport, number, total) {
+      signatureEditor.viewport(viewport, number, total);
+      reviewTools?.viewport(viewport, nativeViewport, number, total);
+      contentEditor?.viewport(viewport, nativeViewport, number, total);
+      textEditor.load();
+    },
+  });
   let joinFiles = [];
-  let formEditorReady = false;
-  let editableFile = null, editableInfo = null, editablePageNumber = 0, selectedTextLine = null, textLoadRequest = 0;
-  const textDrafts = new Map();
+  const formEditor = createFormEditor({ file: () => currentFile, refresh: updatePrimaryAction, request: (...args) => window.localPdfRequest(...args) });
+  const textEditor = createTextEditor({
+    file: () => originalFile, active: () => getActiveOperationKey() === 'tab-texto:editar-texto',
+    original: () => currentViewMode === 'original', viewer, refresh: updatePrimaryAction,
+    request: (...args) => window.localPdfRequest(...args),
+  });
   const signatureEditor = window.createSignatureEditor({
     active: () => getActiveOperationKey() === 'tab-anotacoes:assinatura',
-    original: () => currentViewMode === 'original', pageNumber: () => currentPageNum,
-    goPage: async page => { while (isRendering) await new Promise(resolve => setTimeout(resolve, 16)); currentPageNum = page; await renderPage(page); },
+    original: () => currentViewMode === 'original', pageNumber: () => viewer.pageNumber,
+    goPage: viewer.goPage,
     showOriginal: showOriginalDocument,
     changed: () => handleToolFieldChange({ target: document.getElementById('signature-layer') }),
     error: message => showFeedback(message, 'error'), ready: updatePrimaryAction,
@@ -137,6 +113,9 @@ const initializePerfectDF = () => {
     if (!feedbackMessage) return;
     feedbackMessage.textContent = text;
     feedbackMessage.className = `feedback-message ${type}`;
+    feedbackMessage.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    feedbackMessage.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+    if (type === 'error') document.getElementById('footer-errors').textContent = text;
     if (type === 'success') document.getElementById('footer-operation').textContent = document.getElementById('active-tool-title').textContent;
   }
 
@@ -144,6 +123,7 @@ const initializePerfectDF = () => {
     if (!feedbackMessage) return;
     feedbackMessage.textContent = "";
     feedbackMessage.className = "feedback-message hidden";
+    document.getElementById('footer-errors').textContent = 'Nenhum';
   }
 
   function showTextResult(title, content) {
@@ -151,9 +131,11 @@ const initializePerfectDF = () => {
     if (textResultTitle) textResultTitle.textContent = title;
     textResultContent.textContent = content;
     textResultBox.classList.remove("hidden");
+    textResultBox.focus();
   }
 
   function hideTextResult() {
+    if (textResultBox?.contains(document.activeElement)) btnExecutar?.focus();
     if (textResultBox) textResultBox.classList.add("hidden");
   }
 
@@ -198,11 +180,11 @@ const initializePerfectDF = () => {
 
   function canDownloadPreview() {
     return Boolean(previewBlob && previewSource === currentFile && previewRevision === editRevision
-      && previewToolKey === getActiveOperationKey() && !previewIsStale && !previewIsGenerating && !activeJob);
+      && previewToolKey === getActiveOperationKey() && !previewIsStale && !previewIsGenerating && !operations.active);
   }
 
   function updatePreviewDownload() {
-    if (btnBaixarPrevia) btnBaixarPrevia.disabled = !canDownloadPreview() && !(currentFile && currentFile !== sessionOriginal && !previewBlob && !activeJob);
+    if (btnBaixarPrevia) btnBaixarPrevia.disabled = !canDownloadPreview() && !(currentFile && currentFile !== history.original && !previewBlob && !operations.active);
     updateHistory();
     if (avisoPreviaDesatualizada) {
       const stale = Boolean(previewBlob && (previewIsStale || previewRevision !== editRevision || previewSource !== currentFile));
@@ -213,8 +195,8 @@ const initializePerfectDF = () => {
 
   function updatePreviewControls() {
     document.getElementById('footer-file').textContent = currentFile?.name || 'Nenhum arquivo';
-    document.getElementById('footer-pages').textContent = currentPdfDoc?.numPages || '—';
-    syncTextTargets();
+    document.getElementById('footer-pages').textContent = viewer.pageCount || '—';
+    textEditor.sync();
     signatureEditor.sync();
     contentEditor?.sync();
     reviewTools?.sync();
@@ -249,14 +231,14 @@ const initializePerfectDF = () => {
   function updatePrimaryAction() {
     if (!btnExecutar) return;
     updatePreviewDownload();
-    signatureEditor.setBusy(Boolean(activeJob));
+    signatureEditor.setBusy(Boolean(operations.active));
     pageOrganizer?.sync();
     pageTools?.sync();
     contentEditor?.sync();
-    document.getElementById('office-download').disabled = Boolean(activeJob) || !officeResult;
-    document.getElementById('table-export').disabled = Boolean(activeJob) || !extractedTables || tableSource !== currentFile;
+    document.getElementById('office-download').disabled = Boolean(operations.active) || !officeResult;
+    document.getElementById('table-export').disabled = Boolean(operations.active) || !extractedTables || tableSource !== currentFile;
 
-    if (activeJob) {
+    if (operations.active) {
       btnExecutar.disabled = true;
       btnExecutar.textContent = "Gerando...";
       return;
@@ -278,8 +260,8 @@ const initializePerfectDF = () => {
       : activeTabId === 'tab-juntar' ? 'Juntar e baixar' : labels[operation] || 'Aplicar';
     btnExecutar.disabled = (activeTabId === 'tab-juntar' && joinFiles.length < 2)
       || (operation === 'assinatura' && !signatureEditor.ready())
-      || (operation === 'preencher' && !formEditorReady)
-      || (operation === 'editar-texto' && (!textDrafts.size || [...textDrafts.values()].some(edit => !edit.novo.trim())));
+      || (operation === 'preencher' && !formEditor.ready)
+      || (operation === 'editar-texto' && !textEditor.ready);
   }
 
   function downloadBlob(blob, filename) {
@@ -293,28 +275,17 @@ const initializePerfectDF = () => {
     link.remove();
   }
 
-  function cancelOperation() {
-    const job = activeJob; activeJob = null;
-    job?.controller.abort();
-    if (job) reviewTools?.cancelled(job);
-    previewIsGenerating = false;
-    if (job?.tab === 'tab-conversao') document.getElementById('conversion-progress').textContent = '';
-    if (job && viewerLoadingTask && !currentPdfDoc) disposeViewer();
-  }
+  function cancelOperation() { operations.cancel(); }
   function beginOperation() {
-    cancelOperation();
+    const job = operations.begin();
     viewSelection++;
-    const job = { revision: editRevision, source: currentFile, tool: getActiveOperationKey(), tab: activeTabId, controller: new AbortController() };
-    activeJob = job;
     updateHistory();
     return job;
   }
-  function isCurrentJob(job) {
-    return activeJob === job && !job.controller.signal.aborted && job.source === currentFile && job.tool === getActiveOperationKey() && (!job.officeSource || job.officeSource === officeFile);
-  }
+  function isCurrentJob(job) { return operations.isCurrent(job); }
 
   function discardPreview(restoreOriginal = true) {
-    const wasLoadingResult = Boolean(activeJob && viewerLoadingTask && !currentPdfDoc);
+    const wasLoadingResult = Boolean(operations.active && viewer.loading);
     cancelOperation();
     const shouldRestoreOriginal = restoreOriginal
       && (currentViewMode === "preview" || wasLoadingResult)
@@ -338,7 +309,7 @@ const initializePerfectDF = () => {
     const file = originalFile, generation = documentGeneration, selection = ++viewSelection;
     if (!file) return;
     const isValid = () => file === originalFile && generation === documentGeneration && selection === viewSelection;
-    const loaded = await loadPdfInViewer(await file.arrayBuffer(), isValid);
+    const loaded = await viewer.load(await file.arrayBuffer(), isValid);
     if (!loaded || !isValid()) return;
     currentViewMode = 'original'; updatePreviewControls();
   }
@@ -347,15 +318,15 @@ const initializePerfectDF = () => {
     const blob = previewBlob, generation = documentGeneration, selection = ++viewSelection;
     if (!blob) return;
     const isValid = () => blob === previewBlob && generation === documentGeneration && selection === viewSelection;
-    const loaded = await loadPdfInViewer(await blob.arrayBuffer(), isValid);
+    const loaded = await viewer.load(await blob.arrayBuffer(), isValid);
     if (!loaded || !isValid()) return;
     currentViewMode = 'preview'; updatePreviewControls();
   }
 
   function handleToolFieldChange(event) {
     if (['conversion-pages', 'table-area', 'table-columns'].includes(event.target.id)) invalidateTables();
-    if (activeJob && (activeJob.tab === 'tab-revisao' || ['tab-seguranca:remover-conteudo', 'tab-formularios:criar', 'tab-paginas:dividir', 'tab-paginas:recortar', 'tab-paginas:redimensionar'].includes(activeJob.tool))) cancelOperation();
-    if (activeJob?.tab === 'tab-conversao') {
+    if (operations.active && (operations.active.tab === 'tab-revisao' || ['tab-seguranca:remover-conteudo', 'tab-formularios:criar', 'tab-paginas:dividir', 'tab-paginas:recortar', 'tab-paginas:redimensionar'].includes(operations.active.tool))) cancelOperation();
+    if (operations.active?.tab === 'tab-conversao') {
       cancelOperation();
       document.getElementById('conversion-progress').textContent = '';
     }
@@ -370,7 +341,7 @@ const initializePerfectDF = () => {
     ]);
     if (operationSelectors.has(event.target.id)) {
       const newKey = getActiveOperationKey();
-      if ((activeJob && activeJob.tool !== newKey)
+      if ((operations.active && operations.active.tool !== newKey)
         || (previewBlob && newKey !== previewToolKey)
         || (previewIsGenerating && newKey !== previewToolKey)) {
         discardPreview();
@@ -394,7 +365,7 @@ const initializePerfectDF = () => {
   if (btnMostrarPrevia) btnMostrarPrevia.addEventListener("click", showPreviewDocument);
   if (btnBaixarPrevia) {
     btnBaixarPrevia.addEventListener("click", () => {
-      if (!previewBlob && currentFile && currentFile !== sessionOriginal && !activeJob) { downloadBlob(currentFile, currentFile.name); return; }
+      if (!previewBlob && currentFile && currentFile !== history.original && !operations.active) { downloadBlob(currentFile, currentFile.name); return; }
       if (!canDownloadPreview()) {
         showFeedback('Gere uma nova prévia do documento atual antes de baixar.', 'info');
         updatePreviewDownload();
@@ -410,7 +381,7 @@ const initializePerfectDF = () => {
   }
 
   function renderJoinFiles() {
-    if (activeJob?.tab === "tab-juntar") discardPreview();
+    if (operations.active?.tab === "tab-juntar") discardPreview();
     if (!listaArquivosJuntar) return;
     listaArquivosJuntar.replaceChildren();
 
@@ -575,13 +546,13 @@ const initializePerfectDF = () => {
     handleOfficeFile(event.target.files[0]); event.target.value = '';
   });
   document.getElementById('office-download').addEventListener('click', () => {
-    if (officeResult && !activeJob) downloadBlob(officeResult.file, officeResult.name);
+    if (officeResult && !operations.active) downloadBlob(officeResult.file, officeResult.name);
   });
   document.getElementById('office-requirements').textContent = window.officeSupported()
     ? 'Navegador compatível. DOCX, XLSX e PPTX de até 50 MB; arquivos antigos DOC, XLS e PPT e documentos com senha não são aceitos nesta etapa.'
     : 'Esta conversão requer Chrome ou Edge atualizado com WebAssembly JSPI. As demais ferramentas continuam disponíveis neste navegador.';
   async function executeOfficeConversion() {
-    if (!officeFile || activeJob || !window.officeSupported()) return;
+    if (!officeFile || operations.active || !window.officeSupported()) return;
     const file = officeFile, job = beginOperation(); job.officeSource = file;
     clearOfficeResult(); updatePrimaryAction(); conversionProgress.textContent = 'Preparando conversão Office…';
     try {
@@ -591,7 +562,7 @@ const initializePerfectDF = () => {
       if (!isCurrentJob(job)) return;
       const name = file.name.replace(/\.(docx|xlsx|pptx)$/i, '.pdf');
       const converted = new File([blob], name, { type: 'application/pdf' });
-      activeJob = null;
+      operations.finish(job);
       await handleFile(converted);
       if (currentFile !== converted || officeFile !== file) return;
       officeResult = { file: converted, name }; document.getElementById('office-result').classList.remove('hidden');
@@ -600,7 +571,7 @@ const initializePerfectDF = () => {
     } catch (error) {
       if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
     } finally {
-      if (activeJob === job) activeJob = null;
+      operations.finish(job);
       updatePrimaryAction(); updatePreviewControls();
     }
   }
@@ -642,7 +613,7 @@ const initializePerfectDF = () => {
   });
   document.getElementById('table-export').addEventListener('click', () => executeAdvancedConversion(true));
   async function executeAdvancedConversion(exportReviewed = false) {
-    if (!currentFile || activeJob || (exportReviewed && (!extractedTables || tableSource !== currentFile))) return;
+    if (!currentFile || operations.active || (exportReviewed && (!extractedTables || tableSource !== currentFile))) return;
     const operation = conversionSelect.value, value = id => document.getElementById(id).value;
     const job = beginOperation(), body = new FormData(); body.append('arquivo', currentFile);
     body.append('paginas', value('conversion-pages'));
@@ -681,7 +652,7 @@ const initializePerfectDF = () => {
       } else {
         const blob = await response.blob(); if (!isCurrentJob(job)) return;
         if (pdfPreview) {
-          const loaded = await loadPdfInViewer(await blob.arrayBuffer(), () => isCurrentJob(job));
+          const loaded = await viewer.load(await blob.arrayBuffer(), () => isCurrentJob(job));
           if (!loaded || !isCurrentJob(job)) return;
           previewBlob = blob; previewDownloadName = 'pesquisavel.pdf'; previewSource = job.source;
           previewRevision = job.revision; previewToolKey = job.tool; previewIsStale = job.revision !== editRevision;
@@ -696,7 +667,7 @@ const initializePerfectDF = () => {
     } catch (error) {
       if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
     } finally {
-      if (activeJob === job) { activeJob = null; updatePrimaryAction(); updatePreviewControls(); }
+      if (operations.finish(job)) { updatePrimaryAction(); updatePreviewControls(); }
     }
   }
 
@@ -723,7 +694,7 @@ const initializePerfectDF = () => {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-text'; button.textContent = label;
         button.setAttribute('aria-label', `${label} imagem ${index + 1}: ${file.name}`); button.disabled = disabled;
         button.addEventListener('click', () => {
-          if (activeJob?.tab === 'tab-conversao') { cancelOperation(); updatePrimaryAction(); }
+          if (operations.active?.tab === 'tab-conversao') { cancelOperation(); updatePrimaryAction(); }
           if (!direction) conversionImages.splice(index, 1);
           else [conversionImages[index], conversionImages[index + direction]] = [conversionImages[index + direction], conversionImages[index]];
           renderConversionImages();
@@ -734,7 +705,7 @@ const initializePerfectDF = () => {
     updatePrimaryAction();
   }
   document.getElementById('conversion-images').addEventListener('change', event => {
-    if (activeJob?.tab === 'tab-conversao') cancelOperation();
+    if (operations.active?.tab === 'tab-conversao') cancelOperation();
     const files = Array.from(event.target.files);
     if (files.some(file => !/\.(png|jpe?g)$/i.test(file.name))) showFeedback('Escolha somente imagens PNG ou JPG.', 'error');
     else conversionImages.push(...files);
@@ -766,15 +737,15 @@ const initializePerfectDF = () => {
       conversionProgress.textContent = `Concluído: ${filename} (${formatBytes(blob.size)}).`;
       if (imageMode) {
         // A new document gets its own editing session; the converted PDF is immediately editable.
-        activeJob = null;
+        operations.finish(job);
         await handleFile(new File([blob], filename, { type: 'application/pdf' }));
       }
       showFeedback(`Conversão concluída. Arquivo ${filename} baixado.`, 'success');
     } catch (error) {
       if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
     } finally {
-      if (activeJob === job) { activeJob = null; updatePrimaryAction(); }
-      if (!activeJob) updateHistory();
+      if (operations.finish(job)) { updatePrimaryAction(); }
+      if (!operations.active) updateHistory();
     }
   }
 
@@ -888,8 +859,6 @@ const initializePerfectDF = () => {
     juntar: ['Juntar PDFs', 'Adicione os arquivos e organize a ordem antes de juntar.'],
   };
   const operationSelectors = new Map();
-  let formRequest = 0;
-  let loadedFormFile = null;
 
   function refreshToolNavigation() {
     document.body.dataset.tool = activeTabId;
@@ -914,9 +883,9 @@ const initializePerfectDF = () => {
       ? 'Deixe vazio para girar todas. Para selecionar, use 1, 3-5.'
       : 'Informe as páginas. Por exemplo: 1, 3-5.';
     updatePrimaryAction();
-    if (operation === 'preencher') loadFormEditor();
-    if (operation === 'editar-texto') loadEditableText();
-    syncTextTargets();
+    if (operation === 'preencher') formEditor.load();
+    if (operation === 'editar-texto') textEditor.load();
+    textEditor.sync();
     signatureEditor.sync();
     contentEditor?.sync();
     reviewTools?.sync();
@@ -954,249 +923,9 @@ const initializePerfectDF = () => {
   downloadHint.textContent = 'Confira a prévia e baixe uma cópia. Seu arquivo original fica preservado.';
   document.querySelector('.action-buttons').append(downloadHint);
 
-  async function loadFormEditor() {
-    const editor = document.getElementById('form-fields-editor');
-    if (!currentFile || !editor || loadedFormFile === currentFile) return;
-    const file = currentFile;
-    const request = ++formRequest;
-    formEditorReady = false;
-    updatePrimaryAction();
-    editor.textContent = 'Lendo os campos do documento…';
-    try {
-      const body = new FormData(); body.append('arquivo', file);
-      const response = await window.localPdfRequest('/api/formularios/listar', { body });
-      const result = await response.json();
-      if (request !== formRequest || currentFile !== file) return;
-      editor.replaceChildren();
-      loadedFormFile = file;
-      const values = {};
-      const serialize = () => {
-        document.getElementById('input-form-json').value = JSON.stringify(values);
-      };
-      for (const [index, field] of result.campos.entries()) {
-        // A field can appear on several pages; one editor updates all its widgets.
-        if (Object.hasOwn(values, field.nome)) continue;
-        const row = document.createElement('div'); row.className = 'form-row';
-        const label = document.createElement('label'); label.textContent = field.nome;
-        const control = document.createElement(field.opcoes?.length ? 'select' : 'input');
-        control.id = `pdf-field-${index}`; label.htmlFor = control.id;
-        const boolean = ['checkbox', 'radiobutton', 'radio-button'].includes(field.tipo);
-        if (boolean) {
-          control.type = 'checkbox'; control.checked = field.valor !== 'Off';
-          values[field.nome] = control.checked; row.classList.add('form-checkbox');
-        } else {
-          if (field.opcoes?.length && !field.valor) { const option = document.createElement('option'); option.value = ''; option.textContent = 'Escolha uma opção'; control.append(option); }
-          if (field.opcoes?.length) for (const value of field.opcoes) {
-            const option = document.createElement('option'); option.value = value; option.textContent = value; control.append(option);
-          }
-          control.className = 'input-control'; control.value = field.valor || '';
-          values[field.nome] = control.value;
-        }
-        control.disabled = field.somente_leitura || !['text', 'checkbox', 'radiobutton', 'radio-button', 'listbox', 'combobox'].includes(field.tipo);
-        if (control.disabled) { delete values[field.nome]; label.textContent += ' (somente leitura)'; }
-        control.addEventListener('input', () => { values[field.nome] = boolean ? control.checked : control.value; serialize(); });
-        row.append(label, control); editor.append(row);
-      }
-      serialize();
-      formEditorReady = Object.keys(values).length > 0;
-      updatePrimaryAction();
-      if (!result.campos.length) editor.textContent = 'Este PDF não tem campos preenchíveis.';
-    } catch (error) {
-      if (request === formRequest) editor.textContent = error.message;
-    }
-  }
-  function isEditingText() { return getActiveOperationKey() === 'tab-texto:editar-texto'; }
-
-  function syncTextTargets() {
-    const layer = document.getElementById('text-target-layer');
-    if (!layer) return;
-    layer.replaceChildren();
-    if (!isEditingText() || currentViewMode !== 'original' || !editableInfo?.disponivel || editablePageNumber !== currentPageNum) return;
-    const [x0, y0, x1, y1] = editableInfo.bounds;
-    const rotatePoint = (x, y) => {
-      const u = (x - x0) / (x1 - x0), v = (y - y0) / (y1 - y0);
-      return currentRotation === 90 ? [1 - v, u] : currentRotation === 180 ? [1 - u, 1 - v] : currentRotation === 270 ? [v, 1 - u] : [u, v];
-    };
-    for (const line of editableInfo.linhas.filter(item => item.supported)) {
-      const [left, top, right, bottom] = line.rect;
-      const points = [[left, top], [right, top], [left, bottom], [right, bottom]].map(p => rotatePoint(...p));
-      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
-      const button = document.createElement('button');
-      button.type = 'button'; button.className = 'text-target';
-      button.classList.toggle('selected', selectedTextLine?.id === line.id);
-      button.setAttribute('aria-label', `Editar: ${line.texto}`);
-      button.setAttribute('aria-pressed', String(selectedTextLine?.id === line.id));
-      button.title = line.texto;
-      Object.assign(button.style, { left: `${Math.min(...xs) * 100}%`, top: `${Math.min(...ys) * 100}%`, width: `${(Math.max(...xs) - Math.min(...xs)) * 100}%`, height: `${(Math.max(...ys) - Math.min(...ys)) * 100}%` });
-      button.addEventListener('click', () => { selectEditableLine(line.id); document.getElementById('input-edit-substituicao').focus(); });
-      layer.append(button);
-    }
-  }
-
-  function selectEditableLine(id) {
-    selectedTextLine = id === '' ? null : editableInfo?.linhas.find(line => line.id === Number(id) && line.supported) || null;
-    const select = document.getElementById('select-edit-linha');
-    const input = document.getElementById('input-edit-substituicao');
-    select.value = selectedTextLine ? String(selectedTextLine.id) : '';
-    input.disabled = !selectedTextLine;
-    const draft = textDrafts.get(`${editablePageNumber}:${selectedTextLine?.id}`);
-    input.value = selectedTextLine ? draft?.novo ?? selectedTextLine.texto : '';
-    document.getElementById('text-edit-font').textContent = selectedTextLine
-      ? `Fonte de substituição: ${selectedTextLine.fonte}. O texto pode diminuir para caber no mesmo espaço.` : 'Selecione uma linha no documento ou na lista.';
-    syncTextTargets(); updatePrimaryAction();
-  }
-
-  function resetTextEditor() {
-    textLoadRequest++;
-    editableFile = null; editableInfo = null; selectedTextLine = null;
-    textDrafts.clear();
-    document.getElementById('text-edit-count').textContent = '';
-    document.getElementById('text-target-layer').replaceChildren();
-  }
-
-  async function loadEditableText() {
-    if (!isEditingText() || !originalFile || !currentPdfDoc) return;
-    document.getElementById('input-edit-pagina').max = currentPdfDoc.numPages;
-    document.getElementById('input-edit-pagina').value = currentPageNum;
-    if (editableFile === originalFile && editablePageNumber === currentPageNum && editableInfo) { syncTextTargets(); return; }
-    const request = ++textLoadRequest, source = originalFile, pageNumber = currentPageNum;
-    const status = document.getElementById('text-edit-status');
-    const controls = document.getElementById('text-edit-controls');
-    status.textContent = 'Verificando o texto desta página…'; controls.classList.add('hidden');
-    selectedTextLine = null; editableInfo = null; syncTextTargets(); updatePrimaryAction();
-    try {
-      const body = new FormData(); body.append('arquivo', source); body.append('pagina', String(pageNumber));
-      const response = await window.localPdfRequest('/api/texto/listar-editaveis', { body });
-      const info = await response.json();
-      if (request !== textLoadRequest || source !== originalFile || pageNumber !== currentPageNum) return;
-      editableFile = source; editablePageNumber = pageNumber; editableInfo = info;
-      status.textContent = info.disponivel ? 'Clique numa linha do documento ou escolha na lista.' : info.motivo;
-      status.classList.toggle('unavailable', !info.disponivel);
-      controls.classList.toggle('hidden', !info.disponivel);
-      const select = document.getElementById('select-edit-linha');
-      select.replaceChildren(new Option('Escolha uma linha…', ''));
-      for (const line of info.linhas) {
-        const option = new Option(line.texto + (line.supported ? '' : ' (estilo não suportado)'), String(line.id));
-        option.disabled = !line.supported; select.append(option);
-      }
-      selectEditableLine('');
-    } catch (error) {
-      if (request === textLoadRequest) { status.textContent = error.message; status.classList.add('unavailable'); }
-    }
-  }
-  document.getElementById('select-edit-linha').addEventListener('change', event => {
-    if (event.target.value === '') { selectedTextLine = null; document.getElementById('input-edit-substituicao').disabled = true; syncTextTargets(); return; }
-    selectEditableLine(event.target.value);
-  });
-  document.getElementById('input-edit-substituicao').addEventListener('input', event => {
-    if (!selectedTextLine) return;
-    const key = `${editablePageNumber}:${selectedTextLine.id}`, value = event.target.value;
-    if (value === selectedTextLine.texto) textDrafts.delete(key);
-    else textDrafts.set(key, { pagina: editablePageNumber, linha: selectedTextLine.id, original: selectedTextLine.texto, novo: value });
-    document.getElementById('text-edit-count').textContent = textDrafts.size ? `${textDrafts.size} ${textDrafts.size === 1 ? 'linha alterada' : 'linhas alteradas'}. Gere a prévia para conferir.` : '';
-    updatePrimaryAction();
-  });
-  document.getElementById('input-edit-pagina').addEventListener('change', event => {
-    const number = Number(event.target.value);
-    if (!Number.isInteger(number) || number < 1 || number > (currentPdfDoc?.numPages || 0)) { event.target.value = currentPageNum; return; }
-    currentPageNum = number; queueRenderPage(number); loadEditableText();
-  });
-
   selectSubAnotacoes.dispatchEvent(new Event("change", { bubbles: true }));
   selectSubTexto.dispatchEvent(new Event("change", { bubbles: true }));
   refreshToolNavigation();
-
-  function disposeViewer() {
-    viewerGeneration++;
-    currentRenderTask?.cancel(); currentRenderTask = null;
-    const task = viewerLoadingTask, doc = currentPdfDoc;
-    viewerLoadingTask = null; currentPdfDoc = null;
-    pendingPageNum = null; isRendering = false;
-    viewerDisposal = Promise.allSettled([viewerDisposal, task ? task.destroy() : doc?.destroy()]).then(() => undefined);
-    return viewerDisposal;
-  }
-
-  async function loadPdfInViewer(arrayBuffer, isValid = () => true) {
-    if (!window.pdfjsLib || !isValid()) return false;
-    const disposal = disposeViewer();
-    const generation = viewerGeneration;
-    await disposal;
-    if (generation !== viewerGeneration || !isValid()) return false;
-    const loadingTask = window.pdfjsLib.getDocument({
-      data: arrayBuffer, isEvalSupported: false,
-      cMapUrl: '/static/vendor/pdfjs/cmaps/', cMapPacked: true,
-      standardFontDataUrl: '/static/vendor/pdfjs/standard_fonts/',
-      wasmUrl: '/static/vendor/pdfjs/wasm/',
-    });
-    viewerLoadingTask = loadingTask;
-    try {
-      const doc = await loadingTask.promise;
-      const firstPage = await doc.getPage(1);
-      if (generation !== viewerGeneration || !isValid()) {
-        if (viewerLoadingTask === loadingTask) await disposeViewer();
-        else await loadingTask.destroy();
-        return false;
-      }
-      currentPdfDoc = doc;
-      const pageWidth = firstPage.getViewport({ scale: 1 }).width;
-      currentScale = Math.min(1, Math.max(.15, (viewerWorkspace.clientWidth - 32) / pageWidth));
-      if (spanZoomLevel) spanZoomLevel.textContent = `${Math.round(currentScale * 100)}%`;
-      currentPageNum = 1; currentRotation = 0;
-      if (spanPageCount) spanPageCount.textContent = doc.numPages;
-      if (inputPageNum) { inputPageNum.max = doc.numPages; inputPageNum.value = 1; }
-      viewerSection?.classList.remove('hidden');
-      renderPage(1); updatePreviewControls();
-      return true;
-    } catch (error) {
-      if (generation === viewerGeneration && isValid()) {
-        await disposeViewer();
-        showFeedback(`Não foi possível exibir o PDF: ${error.message}`, 'error');
-      }
-      return false;
-    }
-  }
-
-  function queueRenderPage(num) {
-    if (isRendering) pendingPageNum = num;
-    else renderPage(num);
-  }
-
-  async function renderPage(num) {
-    if (!currentPdfDoc || !pdfCanvas) return;
-    const doc = currentPdfDoc, generation = viewerGeneration;
-    isRendering = true;
-    let task;
-    try {
-      const page = await doc.getPage(num);
-      if (generation !== viewerGeneration || doc !== currentPdfDoc) return;
-      const viewport = page.getViewport({ scale: currentScale, rotation: (page.rotate + currentRotation) % 360 });
-      const outputScale = window.devicePixelRatio || 1;
-      pdfCanvas.width = Math.floor(viewport.width * outputScale);
-      pdfCanvas.height = Math.floor(viewport.height * outputScale);
-      pdfCanvas.style.width = `${viewport.width}px`;
-      pdfCanvas.style.height = `${viewport.height}px`;
-      task = page.render({ canvas: pdfCanvas, canvasContext: pdfCanvas.getContext('2d'), viewport,
-        transform: outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null });
-      currentRenderTask = task;
-      await task.promise;
-      if (generation !== viewerGeneration || doc !== currentPdfDoc) return;
-      if (inputPageNum) inputPageNum.value = num;
-      signatureEditor.viewport(viewport, num, doc.numPages);
-      reviewTools?.viewport(viewport, page.getViewport({ scale: 1 }), num, doc.numPages);
-      contentEditor?.viewport(viewport, page.getViewport({ scale: 1 }), num, doc.numPages);
-      if (isEditingText()) loadEditableText();
-    } catch (error) {
-      if (generation === viewerGeneration && error.name !== 'RenderingCancelledException') console.error('Erro na renderização da página:', error);
-    } finally {
-      if (generation === viewerGeneration && doc === currentPdfDoc) {
-        if (currentRenderTask === task) currentRenderTask = null;
-        isRendering = false;
-        if (pendingPageNum !== null) {
-          const next = pendingPageNum; pendingPageNum = null; renderPage(next);
-        }
-      }
-    }
-  }
 
   async function handleFile(file, preserveHistory = false) {
     if (!file) return;
@@ -1207,18 +936,17 @@ const initializePerfectDF = () => {
 
     invalidateTables();
     clearOfficeResult();
-    if (!preserveHistory) { sessionOriginal = file; undoFiles = []; redoFiles = []; }
+    if (!preserveHistory) history.reset(file);
     pageOrganizer?.reset();
     discardPreview(false);
-    documentGeneration++; viewSelection++; disposeViewer();
+    documentGeneration++; viewSelection++; viewer.dispose();
     currentFile = file;
     sourcePageCount = 0;
-    resetTextEditor();
+    textEditor.reset();
     signatureEditor.reset();
     contentEditor?.reset();
     reviewTools?.reset();
-    loadedFormFile = null;
-    formEditorReady = false;
+    formEditor.reset();
     originalFile = file;
     currentViewMode = "original";
     updatePreviewControls();
@@ -1234,7 +962,7 @@ const initializePerfectDF = () => {
     const isValid = () => generation === documentGeneration && currentFile === file;
     // This asynchronous read must not replace a newer file or a newer preview.
     const selection = viewSelection;
-    file.arrayBuffer().then(buffer => loadPdfInViewer(buffer, () => isValid() && selection === viewSelection));
+    file.arrayBuffer().then(buffer => viewer.load(buffer, () => isValid() && selection === viewSelection));
 
     const formData = new FormData();
     formData.append("arquivo", file);
@@ -1249,7 +977,7 @@ const initializePerfectDF = () => {
         const data = await res.json();
         if (isValid()) { sourcePageCount = data.total_paginas; pageTools?.sync(); updatePrimaryAction(); }
         if (currentFile !== file) return;
-        if (selectSubForm?.value === "preencher") loadFormEditor();
+        if (selectSubForm?.value === "preencher") formEditor.load();
         if (selectSubPaginas.value === "reordenar") renderOrganizer();
         if (fileMeta) {
           fileMeta.textContent = `Tamanho: ${formatBytes(data.tamanho)} | Páginas: ${data.total_paginas}`;
@@ -1268,16 +996,15 @@ const initializePerfectDF = () => {
   function resetFile() {
     invalidateTables();
     clearOfficeResult();
-    sessionOriginal = null; undoFiles = []; redoFiles = []; pageOrganizer?.reset();
+    history.reset(); formEditor.reset(); pageOrganizer?.reset();
     document.getElementById("page-organizer").replaceChildren();
-    documentGeneration++; viewSelection++; disposeViewer();
+    documentGeneration++; viewSelection++; viewer.dispose();
     currentFile = null;
-    resetTextEditor();
+    textEditor.reset();
     signatureEditor.reset();
     contentEditor?.reset();
     reviewTools?.reset();
     originalFile = null;
-    currentPdfDoc = null;
     document.getElementById('footer-operation').textContent = 'Aguardando';
     discardPreview(false);
     currentViewMode = "none";
@@ -1353,58 +1080,6 @@ const initializePerfectDF = () => {
     btnRemoveFile.addEventListener("click", resetFile);
   }
 
-  if (btnPrevPage) {
-    btnPrevPage.addEventListener("click", () => {
-      if (currentPageNum <= 1) return;
-      currentPageNum--;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
-  if (btnNextPage) {
-    btnNextPage.addEventListener("click", () => {
-      if (!currentPdfDoc || currentPageNum >= currentPdfDoc.numPages) return;
-      currentPageNum++;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
-  if (inputPageNum) {
-    inputPageNum.addEventListener("change", () => {
-      if (!currentPdfDoc) return;
-      let val = parseInt(inputPageNum.value, 10);
-      if (isNaN(val) || val < 1) val = 1;
-      if (val > currentPdfDoc.numPages) val = currentPdfDoc.numPages;
-      currentPageNum = val;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
-  if (btnZoomIn) {
-    btnZoomIn.addEventListener("click", () => {
-      if (currentScale >= 2.5) return;
-      currentScale += 0.25;
-      if (spanZoomLevel) spanZoomLevel.textContent = `${Math.round(currentScale * 100)}%`;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
-  if (btnZoomOut) {
-    btnZoomOut.addEventListener("click", () => {
-      if (currentScale <= 0.5) return;
-      currentScale -= 0.25;
-      if (spanZoomLevel) spanZoomLevel.textContent = `${Math.round(currentScale * 100)}%`;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
-  if (btnRotate) {
-    btnRotate.addEventListener("click", () => {
-      currentRotation = (currentRotation + 90) % 360;
-      queueRenderPage(currentPageNum);
-    });
-  }
-
   async function handlePdfDownloadResponse(response, fallbackName, job) {
     if (!isCurrentJob(job)) return;
     let downloadName = fallbackName;
@@ -1426,25 +1101,24 @@ const initializePerfectDF = () => {
     }
     const processedBuffer = await blob.arrayBuffer();
     if (!isCurrentJob(job)) return;
-    await loadPdfInViewer(processedBuffer, () => isCurrentJob(job));
+    await viewer.load(processedBuffer, () => isCurrentJob(job));
     if (!isCurrentJob(job)) return;
 
     if (job.tab === "tab-juntar" || job.tool === "tab-seguranca:remover-senha") {
-      sessionOriginal = new File([blob], downloadName, { type: "application/pdf" });
-      undoFiles = []; redoFiles = [];
+      history.reset(new File([blob], downloadName, { type: "application/pdf" }));
       discardPreview(false);
       currentFile = new File([blob], downloadName, { type: blob.type || "application/pdf" });
       originalFile = currentFile;
-      sourcePageCount = currentPdfDoc?.numPages || 0;
-      resetTextEditor();
+      sourcePageCount = viewer.pageCount;
+      textEditor.reset();
       signatureEditor.reset();
     contentEditor?.reset();
     reviewTools?.reset();
       currentViewMode = "original";
       if (fileInfoCard) fileInfoCard.classList.remove("hidden");
       if (fileName) fileName.textContent = downloadName;
-      if (fileMeta) fileMeta.textContent = currentPdfDoc
-        ? `Resultado da junção | Páginas: ${currentPdfDoc.numPages}`
+      if (fileMeta) fileMeta.textContent = viewer.hasDocument
+        ? `Resultado da junção | Páginas: ${viewer.pageCount}`
         : "Resultado da junção";
       if (actionsPanel) actionsPanel.classList.remove("hidden");
     } else {
@@ -1497,7 +1171,7 @@ const initializePerfectDF = () => {
         } catch (e) {
           if (isCurrentJob(job) && e.name !== "AbortError") showFeedback(`Falha ao juntar PDFs: ${e.message}`, "error");
         } finally {
-          if (activeJob === job) activeJob = null;
+          operations.finish(job);
           updatePrimaryAction();
         }
         return;
@@ -1600,7 +1274,7 @@ const initializePerfectDF = () => {
         const acao = selectSubTexto?.value;
         if (acao === "editar-texto") {
           url = "/api/texto/editar";
-          formData.append("edicoes", JSON.stringify([...textDrafts.values()]));
+          formData.append("edicoes", JSON.stringify(textEditor.edits));
         } else if (acao === "extrair-texto") {
           url = "/api/texto/extrair";
           isJsonResult = true;
@@ -1657,7 +1331,7 @@ const initializePerfectDF = () => {
           const disposition = response.headers.get("Content-Disposition");
           const filenameMatch = disposition?.match(/filename="?([^";]+)"?/);
           previewDownloadName = filenameMatch?.[1] || `processado_${currentFile.name}`;
-          const loaded = await loadPdfInViewer(await blob.arrayBuffer(), () => isCurrentJob(job) && requestId === previewRequestId);
+          const loaded = await viewer.load(await blob.arrayBuffer(), () => isCurrentJob(job) && requestId === previewRequestId);
           if (!isCurrentJob(job) || requestId !== previewRequestId) return;
           if (!loaded) throw new Error("Não foi possível abrir a prévia do PDF.");
 
@@ -1685,7 +1359,7 @@ const initializePerfectDF = () => {
       } catch (err) {
         if (isCurrentJob(job) && err.name !== "AbortError") showFeedback(`Erro ao processar: ${err.message}`, "error");
       } finally {
-        if (activeJob === job) activeJob = null;
+        operations.finish(job);
         if (previewMode) {
           if (requestId === previewRequestId) {
             previewIsGenerating = false;
@@ -1699,18 +1373,18 @@ const initializePerfectDF = () => {
       }
     });
   }
-  pageOrganizer = window.createPageOrganizer({ file: () => currentFile, active: () => getActiveOperationKey() === 'tab-paginas:reordenar', busy: () => Boolean(activeJob), changed: target => handleToolFieldChange({ target }), feedback: showFeedback });
+  pageOrganizer = window.createPageOrganizer({ file: () => currentFile, active: () => getActiveOperationKey() === 'tab-paginas:reordenar', busy: () => Boolean(operations.active), changed: target => handleToolFieldChange({ target }), feedback: showFeedback });
   reviewTools = window.createReviewTools({
-    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', pageNumber: () => currentPageNum,
-    busy: () => Boolean(activeJob), start: beginOperation, valid: isCurrentJob, cancel: cancelOperation,
-    finish: job => { if (activeJob === job) activeJob = null; updatePrimaryAction(); updatePreviewControls(); },
+    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', pageNumber: () => viewer.pageNumber,
+    busy: () => Boolean(operations.active), start: beginOperation, valid: isCurrentJob, cancel: cancelOperation,
+    finish: job => { operations.finish(job); updatePrimaryAction(); updatePreviewControls(); },
     refresh: updatePrimaryAction, feedback: showFeedback, download: downloadBlob, showOriginal: showOriginalDocument,
     changed: target => handleToolFieldChange({ target }),
-    goPage: async number => { if (!currentPdfDoc || number > currentPdfDoc.numPages) return; while (isRendering) await new Promise(resolve => setTimeout(resolve, 16)); currentPageNum = number; await renderPage(number); },
+    goPage: viewer.goPage,
     preview: async (job, response, filename) => {
       if (!isCurrentJob(job)) return;
       const blob = await response.blob(); if (!isCurrentJob(job)) return;
-      const loaded = await loadPdfInViewer(await blob.arrayBuffer(), () => isCurrentJob(job));
+      const loaded = await viewer.load(await blob.arrayBuffer(), () => isCurrentJob(job));
       if (!isCurrentJob(job)) return;
       if (!loaded) throw new Error('Não foi possível abrir a prévia.');
       previewBlob = blob; previewDownloadName = filename; previewSource = job.source;
@@ -1719,14 +1393,14 @@ const initializePerfectDF = () => {
     },
   });
   contentEditor = window.createContentEditor({
-    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', busy: () => Boolean(activeJob),
+    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', busy: () => Boolean(operations.active),
     ready: updatePrimaryAction, feedback: showFeedback, changed: target => handleToolFieldChange({ target }), showOriginal: showOriginalDocument,
-    goPage: async number => { if (!currentPdfDoc || number > currentPdfDoc.numPages) return; while (isRendering) await new Promise(resolve => setTimeout(resolve, 16)); currentPageNum = number; await renderPage(number); },
+    goPage: viewer.goPage,
   });
   pageTools = window.createPageTools({
-    file: () => currentFile, total: () => sourcePageCount, key: getActiveOperationKey, busy: () => Boolean(activeJob),
+    file: () => currentFile, total: () => sourcePageCount, key: getActiveOperationKey, busy: () => Boolean(operations.active),
     start: beginOperation, valid: isCurrentJob, refresh: updatePrimaryAction, download: downloadBlob, feedback: showFeedback,
-    finish: job => { if (activeJob === job) activeJob = null; updatePrimaryAction(); updatePreviewControls(); },
+    finish: job => { operations.finish(job); updatePrimaryAction(); updatePreviewControls(); },
   });
   reviewTools.sync(); updatePrimaryAction();
 };

@@ -6,6 +6,8 @@ O **PerfectDF** é uma biblioteca Python gratuita e open source projetada para f
 
 ## 🚀 Instalação
 
+Escolha o fluxo: [biblioteca Python](#biblioteca), [linha de comando](#cli), [site estático](#site), [API local](#api) ou [desenvolvimento e testes](#desenvolvimento).
+
 Recomenda-se o uso de um ambiente virtual (`venv`):
 
 ```bash
@@ -18,11 +20,18 @@ python3 -m venv venv
 source venv/bin/activate  # No Linux/macOS
 # ou: venv\Scripts\activate  # No Windows
 
-# Instale as dependências
-pip install -r requirements.txt
+# Instale a biblioteca e o comando perfectdf a partir deste repositório
+python -m pip install .
+perfectdf --help
 ```
 
+Python 3.10 ou superior. A instalação básica inclui apenas o PyMuPDF. Para trabalhar no código, executar a API e rodar os testes, use `python -m pip install -c constraints-python.txt -e '.[dev]'`. Para instalar somente a API opcional, use `python -m pip install -c constraints-python.txt '.[web]'`.
+
+`constraints-python.txt` registra as versões Python do ambiente validado, incluindo dependências transitivas. Os arquivos `requirements.txt` e `requirements-dev.txt` continuam disponíveis para o fluxo anterior; aplique o mesmo arquivo de constraints ao utilizá-los. Atualizações de dependências devem passar pelos testes e pela verificação de instalação do pacote.
+
 ---
+
+<a id="biblioteca"></a>
 
 ## 💡 Exemplos de Uso
 
@@ -295,6 +304,8 @@ adicionar_imagem(
 
 ---
 
+<a id="cli"></a>
+
 ## 🖥️ Uso via Linha de Comando (CLI)
 
 O **PerfectDF** disponibiliza uma interface CLI completa executável via módulo Python:
@@ -417,6 +428,8 @@ python -m perfectdf --help
 
 A interface usa **MuPDF.js/WebAssembly em Web Workers** para editar PDFs no próprio dispositivo. Os arquivos não são enviados à API nem armazenados no servidor. O PDF.js 6.5.438, com versão fixa no lockfile, é responsável pela visualização. Ao trocar arquivos ou prévias, o visualizador anterior é destruído. Operações em andamento são invalidadas ao trocar de arquivo ou ferramenta. As bibliotecas, fontes e o WASM são servidos pelo próprio site, sem dependência de CDNs em tempo de execução.
 
+<a id="site"></a>
+
 ### Executar o site estático
 
 Requisitos: Node.js 22.13 ou superior, `tar` e Python 3 (apenas para o servidor estático de desenvolvimento).
@@ -445,11 +458,18 @@ O tema muda apenas a interface. As páginas do PDF, o desenho da assinatura e o 
 
 ```bash
 npm ci
-npx playwright install chromium
+python3 -m pip install -c constraints-python.txt -e '.[dev]'
+npx playwright install chromium firefox webkit
 npm run check
 ```
 
-`npm run check` gera `dist/`, testa o motor de PDF e os arquivos de licenças/fontes e executa os testes de navegador. Em Linux, se faltarem dependências do Chromium, use `npx playwright install --with-deps chromium`.
+`npm run check` gera `dist/`, testa o motor de PDF e os arquivos de licenças/fontes, executa a suíte Python e os testes de navegador. Ative o ambiente virtual Python antes de executar esse comando. Em uma distribuição Linux suportada pelo Playwright, instale as dependências com `npx playwright install --with-deps chromium firefox webkit`.
+
+O workflow `.github/workflows/check.yml` executa essas verificações em pushes e pull requests, usando Node.js 22, Python 3.12 e os três motores de navegador. O build vem antes dos testes Python porque eles também verificam os arquivos estáticos, licenças e fontes gerados. Para executar somente a suíte Python após o build, use `npm run test:python`.
+
+A suíte completa existente roda em Chromium. Os projetos Firefox e WebKit verificam abertura, prévia, download, histórico, preenchimento de formulários, teclado em tela pequena e mensagens de compatibilidade Office. Chromium e WebKit também executam auditorias axe das regras WCAG A/AA em claro e escuro, incluindo documento aberto, formulários e resultados de texto. Isso cobre verificações automáticas; não substitui testes manuais com leitores de tela ou em aparelhos reais. Para selecionar um motor, use `npx playwright test --project=firefox`. Em falhas, traces e capturas ficam em `test-results/` e são guardados pelo CI.
+
+Cada auditoria axe usa uma página isolada e ocorre depois das interações do cenário. O projeto Firefox mantém os testes funcionais, mas não executa axe: o driver atual encerrou páginas nativamente durante as auditorias, mesmo isoladas, e há uma [regressão conhecida envolvendo Firefox e axe](https://github.com/microsoft/playwright/issues/44135). Reavalie essa restrição ao atualizar o Playwright. As regras permanecem habilitadas em Chromium e WebKit. WebKit no Linux valida esse motor; testes em Safari e aparelhos Apple reais continuam sendo uma etapa manual.
 
 A publicação deve incluir os arquivos de interface, imagens, fontes, scripts de build, `package.json`, `package-lock.json`, `vercel.json`, testes e licenças. `dist/`, `node_modules/` e `.cache/` são gerados localmente e não precisam ser enviados ao Git. A Vercel reconstrói `dist/` a partir do repositório.
 
@@ -493,27 +513,34 @@ A substituição remove o conteúdo textual selecionado e insere o novo no mesmo
 
 A verificação é por página e conservadora: texto invisível, imagens ocupando a maior parte da página e alguns estilos complexos bloqueiam a edição. Isso evita editar camadas de OCR de digitalizações comuns. PDF não possui um indicador universal de origem/OCR; reconstruções que já tenham virado texto visível nativo podem não ser distinguíveis. Linhas com estilos mistos, caracteres fora do conjunto latino ou texto inclinado podem não ser editáveis. Formulários têm sua própria ferramenta.
 
+<a id="api"></a>
+
 ### API Python opcional
 
-Após `npm ci && npm run build` (para preparar os arquivos do motor local), também é possível servir a interface pelo FastAPI:
+Instale o extra `web` e execute:
 
 ```bash
+python -m pip install -c constraints-python.txt '.[web]'
 uvicorn perfectdf.web.app:app --reload
 ```
 
-Os clientes da API Python continuam usando as rotas existentes. A interface usa exclusivamente o motor local.
+Abra `http://127.0.0.1:8000/docs` para explorar a API. Sem os motores estáticos gerados, a raiz redireciona para essa documentação. Para servir também a interface a partir do checkout, execute antes `npm ci && npm run build`. O wheel Python inclui biblioteca, CLI, API e arquivos leves da interface; os motores WASM são preparados pelo build do site.
+
+Os clientes da API Python continuam usando as rotas existentes, com limite de 50 MB por upload. A interface usa exclusivamente o motor local. A API retorna `400` para seleções de páginas malformadas e aceita nomes Unicode nos downloads.
 
 ### Verificar o motor e a interface
 
 ```bash
 npm test
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 npm run test:browser
 ```
 
 Os testes do motor verificam PDFs gerados (páginas, texto, anotações, formulários, compressão e senhas), incluindo leitura de um documento maior que 50 MB. Os testes de navegador usam um servidor puramente estático e verificam prévia/download e ausência de uploads ou chamadas à API.
 
 ---
+
+<a id="desenvolvimento"></a>
 
 ## 🧪 Como Rodar os Testes
 
@@ -524,14 +551,46 @@ Para executar a suíte de testes com o [pytest](https://pytest.org/):
 source venv/bin/activate
 
 # Instale as dependências de desenvolvimento
-pip install -r requirements-dev.txt
+python -m pip install -c constraints-python.txt -e '.[dev]'
+
+# Prepare os arquivos estáticos usados pelos testes da API
+npm ci
+npm run build
 
 # Execute todos os testes
 pytest
 
 # Ou com saída detalhada
 pytest -v
+
+# Construa e instale o wheel em outro ambiente, fora do repositório
+npm run test:package
 ```
+
+O CI também executa `test:package`: constrói o wheel, instala as dependências em um ambiente vazio e verifica importação, CLI, edição de PDF, licença e API sem depender do diretório do projeto.
+
+### Organização do frontend
+
+`app.js` integra as ferramentas e o documento atual. O estado de cada responsabilidade fica em módulos próprios:
+
+| Módulo | Responsabilidade |
+| --- | --- |
+| `editing-history.js` | Aplicar edições, desfazer/refazer, restaurar e limitar o histórico |
+| `operation-controller.js` | Identidade das operações, cancelamento e descarte de resultados antigos |
+| `document-viewer.js` | PDF.js, renderização, navegação, zoom, rotação e liberação de workers |
+| `form-editor.js` | Leitura e preenchimento de campos, vinculados ao PDF de origem |
+| `text-editor.js` | Seleção de texto existente, substituições e marcações na página |
+| `local-pdf.js` | Comunicação com os workers locais e prazos das operações |
+
+Os motores de páginas, conteúdo, extração, OCR e conversão continuam separados por função. Ao alterar coordenadas ou o ciclo de vida do documento, execute os testes de navegador de assinatura, texto, recorte, cancelamento e carregamentos atrasados.
+
+### Medir desempenho
+
+Execute `npm run benchmark` para gerar PDFs determinísticos de três páginas, 250 páginas, quatro páginas de imagens (aproximadamente 25 MB) e uma digitalização. Ele mede abertura com renderização concluída, rotação, compressão, conversão PNG e OCR. Os tempos do motor incluem a inicialização e a liberação do worker; a abertura mede também o visualizador. Cada caso tem uma execução de aquecimento e três amostras; `PERFECTDF_BENCH_REPETITIONS` aceita de 1 a 20 repetições.
+
+O resultado fica em `.cache/perfectdf/benchmark.json`, com ambiente, tamanhos dos arquivos, amostras e medianas. Copie esse arquivo antes de outra rodada e compare com `node scripts/compare-benchmarks.mjs antes.json depois.json`. Compare no mesmo computador e com as mesmas versões. Os tempos não são usados como limites rígidos no CI.
+
+`mainThreadHeapBytes` mede somente o heap JavaScript da página após a operação; não inclui memória WASM, workers, canvas ou o consumo total do navegador. Os testes verificam separadamente a liberação dos workers ao concluir e remover o documento. Esses documentos de referência não representam todos os PDFs possíveis, especialmente documentos com conteúdo vetorial complexo, centenas de imagens ou arquivos danificados.
 
 ---
 

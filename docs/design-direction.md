@@ -13,7 +13,7 @@ The initial appearance follows the system. A manual choice persists between visi
 
 ## Navigation and layout
 
-The left sidebar has been removed. Six category cards expose all tools: Páginas, Texto, Anotações e assinaturas, Formulários, Proteção e tamanho, and Juntar PDFs. Choosing a card shows that category’s action buttons in the editing controls. The active category and action remain highlighted.
+The left sidebar has been removed. Eight category cards expose all tools: Páginas, Texto, Anotações e assinaturas, Formulários, Proteção e tamanho, Juntar PDFs, Converter arquivos, and Comparar e processar em lote. Choosing a card shows that category’s action buttons in the editing controls. The active category and action remain highlighted.
 
 Desktop, before opening a document:
 
@@ -21,13 +21,14 @@ Desktop, before opening a document:
     [welcome message + choose PDF]         [document artwork       ]
     [pages card]       [text card]          [annotations card       ]
     [forms card]       [protection card]    [merge card             ]
+    [conversion card]  [comparison and batch card                  ]
     [document status and source/license links                      ]
 
 Desktop, while editing:
 
     [logo]                                 [local processing] [theme]
     [file details                          ] [selected tool        ]
-    [six compact category cards            ] [available actions    ]
+    [eight compact category cards          ] [available actions    ]
     [original / preview + page controls    ] [settings              ]
     [document                             ] [preview and download ]
     [document status and source/license links                      ]
@@ -38,4 +39,6 @@ On phones and tablets up to 800 px, cards use two columns. With a document open,
 
 Tool cards are native buttons with accessible names and pressed states. Action buttons remain available before a document is opened, after selecting a category. The merge tool accepts multiple files without a single document already open. Keyboard focus is visible, reduced motion is respected, and document surfaces stay independent from the interface theme.
 
-Run `npm run check` to build the distributable, verify the PDF engine and bundled licenses/sources, and run browser regressions. Browser coverage includes switching tools, PDF previews/downloads, signatures, forms, theme persistence, and responsive card navigation.
+Category names follow their visible text, including descriptions while those are shown. The PDF scroll area is focusable and named, and icon-only remove, zoom and close actions have explicit names. Automated axe checks cover WCAG A/AA rules in both themes, before and after opening a document and while filling forms or reading extracted text.
+
+Run `npm run check` to build the distributable, verify the PDF engine and bundled licenses/sources, run Python tests, and run browser regressions. Chromium runs the full suite; Firefox and WebKit run the common PDF flows. Axe audits run in Chromium and WebKit; the README documents the current native crash in the Firefox driver. `npm run test:package` validates the Python wheel outside the checkout. Browser coverage includes switching tools, PDF previews/downloads, signatures, forms, theme persistence, and responsive card navigation.

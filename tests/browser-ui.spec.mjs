@@ -231,7 +231,7 @@ test('invalid PDFs show a local error', async ({ page }) => {
 
 test('visible tools select the operation before opening a PDF', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'Páginas', exact: true }).click();
+  await page.getByRole('button', { name: /^Páginas(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Extrair páginas', exact: true }).click();
   await expect(page.locator('#active-tool-title')).toHaveText('Extrair páginas');
   await expect(page.getByRole('button', { name: 'Extrair páginas', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -247,7 +247,7 @@ test('forms can be filled through labeled fields without writing JSON', async ({
   await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#file-meta')).toContainText('Páginas: 3');
-  await page.getByRole('button', { name: 'Formulários', exact: true }).click();
+  await page.getByRole('button', { name: /^Formulários(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Preencher formulário', exact: true }).click();
   await page.getByLabel('nome', { exact: true }).fill('Maria de Souza');
   await page.getByLabel('aceito', { exact: true }).check();
@@ -264,7 +264,7 @@ test('forms can be filled through labeled fields without writing JSON', async ({
 test('mobile tools remain usable without horizontal page overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#file-meta')).toContainText('Páginas: 3');
@@ -280,7 +280,7 @@ test('existing text can be selected on the page and replaced in a downloaded PDF
   await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#file-meta')).toContainText('Páginas: 3');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Editar: Pagina 1 Ola teste', exact: true }).click();
   await expect(page.locator('#input-edit-substituicao')).toHaveValue('Pagina 1 Ola teste');
   await page.locator('#input-edit-substituicao').fill('Texto corrigido');
@@ -313,7 +313,7 @@ test('OCR text is blocked in the editor', async ({ page }) => {
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'scan-ocr.pdf', mimeType: 'application/pdf', buffer });
   await expect(page.locator('#file-meta')).toContainText('Páginas: 1');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click();
   await expect(page.locator('#text-edit-status')).toContainText('OCR');
   await expect(page.locator('#text-edit-controls')).toBeHidden();
   await expect(page.locator('#btn-executar-acao')).toBeDisabled();
@@ -444,23 +444,30 @@ test('a late file read cannot replace a newer document', async ({ page }) => {
 });
 
 test('switching tools while a preview is loading restores the original viewer', async ({ page }) => {
+  // Install the delayed dependency before the viewer captures its PDF.js instance.
+  await page.addInitScript(() => {
+    let pdfjs;
+    window.viewerLoadCount = 0;
+    Object.defineProperty(window, 'pdfjsLib', {
+      configurable: true,
+      get: () => pdfjs,
+      set(viewer) {
+        pdfjs = { ...viewer, getDocument(options) {
+          window.viewerLoadCount++;
+          const task = viewer.getDocument(options);
+          if (!window.holdViewerLoad) return task;
+          window.holdViewerLoad = false;
+          return { destroy: () => task.destroy(), promise: task.promise.then(doc => new Promise(resolve => {
+            window.releaseViewer = () => { window.oldViewerReleased = true; resolve(doc); };
+          })) };
+        } };
+      },
+    });
+  });
   await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.evaluate(() => {
-    const viewer = window.pdfjsLib;
-    let hold = true;
-    window.viewerLoadCount = 0;
-    window.pdfjsLib = { ...viewer, getDocument(options) {
-      window.viewerLoadCount++;
-      const task = viewer.getDocument(options);
-      if (!hold) return task;
-      hold = false;
-      return { destroy: () => task.destroy(), promise: task.promise.then(doc => new Promise(resolve => {
-        window.releaseViewer = () => { window.oldViewerReleased = true; resolve(doc); };
-      })) };
-    } };
-  });
+  await page.evaluate(() => { window.viewerLoadCount = 0; window.holdViewerLoad = true; });
   await page.locator('#btn-executar-acao').click();
   await page.waitForFunction(() => typeof window.releaseViewer === 'function');
   await page.locator('[data-tab="tab-anotacoes"]').click();
@@ -689,10 +696,10 @@ for (const width of [1366, 320]) {
 }
 
 test('signature zoom waits for the new viewport and keeps its PDF-relative placement', async ({ page }, testInfo) => {
-  await page.goto('/');
-  await page.evaluate(() => {
-    const viewer = window.pdfjsLib;
-    window.pdfjsLib = { ...viewer, getDocument(options) {
+  await page.addInitScript(() => {
+    let pdfjs;
+    Object.defineProperty(window, 'pdfjsLib', { configurable: true, get: () => pdfjs, set(viewer) {
+    pdfjs = { ...viewer, getDocument(options) {
       const task = viewer.getDocument(options);
       return { destroy: () => task.destroy(), promise: task.promise.then(doc => {
         const getPage = doc.getPage.bind(doc);
@@ -713,7 +720,9 @@ test('signature zoom waits for the new viewport and keeps its PDF-relative place
         return doc;
       }) };
     } };
+    } });
   });
+  await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
   await page.locator('[data-tab="tab-anotacoes"]').click();
@@ -890,7 +899,7 @@ test('PDF conversions download ZIP and UTF-8 TXT locally without changing the do
   await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.locator('#conversion-pages').fill('3,1');
   await page.locator('#conversion-dpi').fill('72');
   const zipDownload = page.waitForEvent('download');
@@ -916,7 +925,7 @@ test('images can be ordered and converted into an editable PDF without an initia
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto('/');
   const image = await page.screenshot();
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Imagens para PDF', exact: true }).click();
   await page.locator('#conversion-images').setInputFiles([
     { name: 'primeira.png', mimeType: 'image/png', buffer: image },
@@ -932,7 +941,7 @@ test('images can be ordered and converted into an editable PDF without an initia
   await expect(page.locator('#span-page-count')).toHaveText('2');
   await expect(page.locator('#file-name')).toHaveText('imagens.pdf');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Páginas', exact: true }).click();
+  await page.getByRole('button', { name: /^Páginas(?:\s|$)/ }).click();
   await page.locator('#btn-executar-acao').click();
   await expect(page.locator('#btn-aplicar-previa')).toBeEnabled();
 });
@@ -947,7 +956,7 @@ test('real Portuguese and English OCR creates searchable text while preserving s
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'digitalizado.pdf', mimeType: 'application/pdf', buffer: Buffer.from(scannedPDF()) });
   await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Reconhecer texto (OCR)', exact: true }).click();
   await page.locator('#ocr-language').selectOption('por+eng');
   await page.locator('#btn-executar-acao').click();
@@ -971,7 +980,7 @@ test('table preview permits corrections before XLSX and CSV downloads', async ({
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'tabelas.pdf', mimeType: 'application/pdf', buffer: Buffer.from(tablePDF()) });
   await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Extrair tabelas', exact: true }).click();
   await page.locator('#table-area').fill('0,25,100,80'); await page.locator('#table-columns').fill('30,65');
   await page.locator('#btn-executar-acao').click();
@@ -994,7 +1003,7 @@ test('embedded images download separately from pages', async ({ page }) => {
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(scannedPDF()) });
   await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Extrair imagens incorporadas', exact: true }).click();
   const download = page.waitForEvent('download'); await page.locator('#btn-executar-acao').click();
   expect((await download).suggestedFilename()).toBe('imagens_extraidas.zip');
@@ -1007,7 +1016,7 @@ test('cancelling OCR during initialization releases nested workers and permits r
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'scan.pdf', mimeType: 'application/pdf', buffer: Buffer.from(scannedPDF()) });
   await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Reconhecer texto (OCR)', exact: true }).click();
   const before = await workers();
   let release, reached = false;
@@ -1038,7 +1047,7 @@ for (const [filename, pages, text] of [
       if (/^https?:/.test(request.url()) && !request.url().startsWith('http://127.0.0.1:8765/')) external.push(request.url());
     });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+    await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
     await page.getByRole('button', { name: 'Office para PDF', exact: true }).click();
     await page.locator('#office-file').setInputFiles(new URL(`./fixtures/${filename}`, import.meta.url).pathname);
     await page.locator('#btn-executar-acao').click();
@@ -1050,7 +1059,7 @@ for (const [filename, pages, text] of [
     const extracted = processPdf({ operation: 'texto/extrair', files: [{ bytes }] }).json.texto;
     expect(extracted).toContain(text);
     expect(uploads).toEqual([]); expect(external).toEqual([]);
-    await page.getByRole('button', { name: 'Páginas', exact: true }).click();
+    await page.getByRole('button', { name: /^Páginas(?:\s|$)/ }).click();
     await page.locator('#btn-executar-acao').click();
     await expect(page.locator('#btn-aplicar-previa')).toBeEnabled();
   });
@@ -1061,7 +1070,7 @@ test('PDF to editable DOCX round-trips text and actual tables through Office', a
   await page.goto('/');
   await page.locator('#file-input').setInputFiles({ name: 'tabelas.pdf', mimeType: 'application/pdf', buffer: Buffer.from(tablePDF()) });
   await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'PDF para Word (DOCX)', exact: true }).click();
   await page.locator('#docx-tables').check();
   const download = page.waitForEvent('download'); await page.locator('#btn-executar-acao').click();
@@ -1082,7 +1091,7 @@ test('DOCX visual mode retains selected pages as images when reopened through Of
   await page.goto('/');
   await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'PDF para Word (DOCX)', exact: true }).click();
   await page.locator('#conversion-pages').fill('3,1'); await page.locator('#docx-mode').selectOption('visual');
   const download = page.waitForEvent('download'); await page.locator('#btn-executar-acao').click();
@@ -1097,7 +1106,7 @@ test('DOCX visual mode retains selected pages as images when reopened through Of
 test('Office cancellation preserves the open PDF and removes the converter frame', async ({ page, context }) => {
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Office para PDF', exact: true }).click();
   await page.locator('#office-file').setInputFiles(new URL('./fixtures/office-documento.docx', import.meta.url).pathname);
   let release, reached = false;
@@ -1113,7 +1122,7 @@ test('Office cancellation preserves the open PDF and removes the converter frame
 test('Office compatibility and invalid files are explained before downloading the runtime', async ({ page }) => {
   await page.addInitScript(() => { WebAssembly.Suspending = undefined; });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Office para PDF', exact: true }).click();
   await expect(page.locator('#office-requirements')).toContainText('Chrome ou Edge');
   await page.locator('#office-file').setInputFiles(new URL('./fixtures/office-documento.docx', import.meta.url).pathname);
@@ -1126,7 +1135,7 @@ test('fake Office input fails before loading runtime and keeps the current PDF',
   page.on('request', request => { if (request.url().includes('/vendor/office/')) runtime.push(request.url()); });
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Office para PDF', exact: true }).click();
   await page.locator('#office-file').setInputFiles({ name: 'falso.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK falso') });
   await page.locator('#btn-executar-acao').click();
@@ -1138,7 +1147,7 @@ test('fake Office input fails before loading runtime and keeps the current PDF',
 test('permanent content removal previews, applies and can restore the session original', async ({ page }) => {
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture);
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Proteção e tamanho', exact: true }).click();
+  await page.getByRole('button', { name: /^Proteção e tamanho(?:\s|$)/ }).click();
   await page.getByRole('button', { name: 'Remover conteúdo definitivamente', exact: true }).click();
   await page.locator('#redact-mode').selectOption('termos'); await page.locator('#redact-terms').fill('Pagina 1');
   await page.locator('#btn-executar-acao').click(); await expect(page.locator('#btn-aplicar-previa')).toBeEnabled();
@@ -1156,7 +1165,7 @@ test('form creator draws on a rotated viewport and supports filling created fiel
   const rotated = processPdf({ operation: 'paginas/girar', fields: { graus: '90', paginas: '1' }, files: [{ bytes: new Uint8Array(await readFile(fixture)) }] }).bytes;
   await page.goto('/'); await page.locator('#file-input').setInputFiles({ name: 'girado.pdf', mimeType: 'application/pdf', buffer: Buffer.from(rotated) });
   await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Formulários', exact: true }).click(); await page.getByRole('button', { name: 'Criar campos', exact: true }).click();
+  await page.getByRole('button', { name: /^Formulários(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Criar campos', exact: true }).click();
   await page.locator('#btn-rotate').click(); await page.locator('#field-draw').click();
   await expect(page.locator('#region-layer')).toHaveClass(/drawing/);
   const box = await page.locator('#pdf-canvas').boundingBox();
@@ -1181,7 +1190,7 @@ test('form creator draws on a rotated viewport and supports filling created fiel
 test('comparison shows visual and text differences and exports a self-contained report', async ({ page }) => {
   const modified = processPdf({ operation: 'texto/adicionar', fields: { pagina: '2', texto: 'ALTERACAO NOVA' }, files: [{ bytes: new Uint8Array(await readFile(fixture)) }] }).bytes;
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Comparar e processar em lote', exact: true }).click();
+  await page.getByRole('button', { name: /^Comparar e processar em lote(?:\s|$)/ }).click();
   await page.locator('#compare-file').setInputFiles({ name: 'novo.pdf', mimeType: 'application/pdf', buffer: Buffer.from(modified) });
   await page.locator('#btn-executar-acao').click(); await expect(page.locator('#compare-result')).toBeVisible();
   await expect(page.locator('#compare-summary')).toContainText('1 de 3'); await page.locator('#compare-page').selectOption('1');
@@ -1193,7 +1202,7 @@ test('comparison shows visual and text differences and exports a self-contained 
 
 test('batch sequences process files individually and report errors while preserving successes', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 }); await page.goto('/');
-  await page.getByRole('button', { name: 'Comparar e processar em lote', exact: true }).click(); await page.getByRole('button', { name: 'Processar em lote', exact: true }).click();
+  await page.getByRole('button', { name: /^Comparar e processar em lote(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Processar em lote', exact: true }).click();
   await page.locator('#batch-files').setInputFiles([
     { name: 'igual.pdf', mimeType: 'application/pdf', buffer: await readFile(fixture) },
     { name: 'invalido.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') },
@@ -1215,7 +1224,7 @@ test('batch sequences process files individually and report errors while preserv
 });
 
 test('cancelling a batch keeps completed files and marks unfinished entries in the downloadable report', async ({ page }) => {
-  await page.goto('/'); await page.getByRole('button', { name: 'Comparar e processar em lote', exact: true }).click(); await page.getByRole('button', { name: 'Processar em lote', exact: true }).click();
+  await page.goto('/'); await page.getByRole('button', { name: /^Comparar e processar em lote(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Processar em lote', exact: true }).click();
   await page.locator('#batch-files').setInputFiles([fixture, fixture, fixture]); await page.locator('#batch-add-step').click();
   await page.evaluate(() => {
     const original = window.localPdfRequest; let count = 0;
@@ -1234,7 +1243,7 @@ test('cancelling a batch keeps completed files and marks unfinished entries in t
 
 test('form geometry can be edited by keyboard on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 }); await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture);
-  await expect(page.locator('#span-page-count')).toHaveText('3'); await page.getByRole('button', { name: 'Formulários', exact: true }).click(); await page.getByRole('button', { name: 'Criar campos', exact: true }).click();
+  await expect(page.locator('#span-page-count')).toHaveText('3'); await page.getByRole('button', { name: /^Formulários(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Criar campos', exact: true }).click();
   await page.locator('#field-name').fill('telefone'); await page.locator('#field-x').fill('15'); await page.locator('#field-y').fill('30');
   await page.locator('#field-add').click(); await expect(page.locator('#field-list')).toContainText('telefone');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -1305,7 +1314,7 @@ test('organizer drags a multi-page selection as an ordered group', async ({ page
 
 test('visual text placement follows drag, keyboard, zoom and view rotation and stays selectable', async ({ page }) => {
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
   await page.locator('#input-add-texto-conteudo').fill('Texto visual São Paulo\nSegunda linha'); await page.locator('#add-text-size').fill('20');
   await page.locator('#select-add-texto-cor').selectOption('azul');
   await expect(page.locator('#btn-executar-acao')).toBeEnabled(); await expect(page.locator('.content-placement')).toBeVisible();
@@ -1328,7 +1337,7 @@ test('visual image placement preserves alpha, resizes independently and exports 
   const pixels = pix.getPixels(); pixels.fill(0); for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) pixels.set(y < 10 ? [255, 0, 0, 255] : [0, 0, 255, 255], (y * 40 + x) * 4);
   const image = pix.asPNG().slice(); pix.destroy();
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
   await page.locator('#input-add-imagem-arquivo').setInputFiles({ name: 'marcador.png', mimeType: 'image/png', buffer: Buffer.from(image) });
   await expect(page.locator('.content-placement')).toBeVisible(); await page.locator('#add-image-width').fill('35'); await expect(page.locator('#add-image-height')).toBeDisabled();
   await page.locator('#add-image-lock').uncheck(); await page.locator('#add-image-height').fill('20');
@@ -1343,7 +1352,7 @@ test('visual image placement preserves alpha, resizes independently and exports 
 
 test('text placement numeric controls work on mobile and invalidate stale downloads', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 }); await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
   await page.locator('#input-add-texto-conteudo').fill('Texto no celular'); await expect(page.locator('#btn-executar-acao')).toBeEnabled();
   await page.locator('#add-text-x').fill('15'); await page.locator('#add-text-y').fill('30'); await page.locator('#add-text-width').fill('60'); await page.locator('#input-add-texto-pagina').fill('2'); await page.locator('#input-add-texto-pagina').blur();
   await expect(page.locator('#input-page-num')).toHaveValue('2'); await expect(page.locator('#btn-executar-acao')).toBeEnabled();
@@ -1356,7 +1365,7 @@ test('text placement numeric controls work on mobile and invalidate stale downlo
 
 test('late text measurements cannot replace the newest placement preview', async ({ page }) => {
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar texto', exact: true }).click();
   await page.evaluate(() => { const original = window.localPdfRequest; window.localPdfRequest = async (path, options) => { const response = await original(path, options); if (path === '/api/conteudo/medir-texto' && JSON.parse(options.body.get('elemento')).texto === 'PRIMEIRO') { await new Promise(resolve => { window.releaseTextMeasure = resolve; }); window.oldMeasureReleased = true; } return response; }; });
   await page.locator('#input-add-texto-conteudo').fill('PRIMEIRO'); await expect.poll(() => page.evaluate(() => typeof window.releaseTextMeasure)).toBe('function');
   await page.locator('#input-add-texto-conteudo').fill('SEGUNDO '.repeat(25)); await expect(page.locator('#btn-executar-acao')).toBeEnabled();
@@ -1371,7 +1380,7 @@ test('image placement supports touch resizing and transfer between different pag
   const buffer = doc.saveToBuffer({ compress: true }), bytes = buffer.asUint8Array().slice(); buffer.destroy(); doc.destroy();
   const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, 100, 50], false); pix.clear(150); const image = pix.asPNG().slice(); pix.destroy();
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/'); await page.locator('#file-input').setInputFiles({ name: 'tamanhos.pdf', mimeType: 'application/pdf', buffer: Buffer.from(bytes) }); await expect(page.locator('#span-page-count')).toHaveText('2');
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
   await page.locator('#input-add-imagem-arquivo').setInputFiles({ name: 'imagem.png', mimeType: 'image/png', buffer: Buffer.from(image) }); await expect(page.locator('.content-placement')).toBeVisible(); await page.locator('.content-placement').scrollIntoViewIfNeeded();
   const touch = await page.context().newCDPSession(page), before = await page.locator('.content-placement').boundingBox();
   await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: before.x + 10, y: before.y + 10 }] });
@@ -1392,7 +1401,7 @@ test('image placement supports touch resizing and transfer between different pag
 test('changing PDFs discards a pending image load and prevents late placement', async ({ page }) => {
   await page.goto('/'); await page.locator('#file-input').setInputFiles(fixture); await expect(page.locator('#span-page-count')).toHaveText('3');
   const image = await page.screenshot();
-  await page.getByRole('button', { name: 'Texto', exact: true }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
+  await page.getByRole('button', { name: /^Texto(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'Adicionar imagem', exact: true }).click();
   await page.evaluate(() => { const original = window.localPdfRequest; let count = 0; window.localPdfRequest = async (path, options) => { const response = await original(path, options); if (path === '/api/conteudo/inspecionar-imagem' && ++count === 1) { await new Promise(resolve => { window.releaseImageInspect = resolve; }); window.imageInspectReleased = true; } return response; }; });
   await page.locator('#input-add-imagem-arquivo').setInputFiles({ name: 'pendente.png', mimeType: 'image/png', buffer: image }); await expect.poll(() => page.evaluate(() => typeof window.releaseImageInspect)).toBe('function');
   await page.locator('#file-input').setInputFiles({ name: 'outro.pdf', mimeType: 'application/pdf', buffer: await readFile(fixture) }); await expect(page.locator('#file-name')).toHaveText('outro.pdf');
@@ -1488,7 +1497,7 @@ for (const borderless of [false, true]) test(`DOCX tables round-trip through Off
   test.setTimeout(120000);
   const { complexTablePDF } = await import('./docx-table-fixtures.mjs');
   await page.goto('/'); await page.locator('#file-input').setInputFiles({ name: 'tabelas-complexas.pdf', mimeType: 'application/pdf', buffer: Buffer.from(complexTablePDF({ borderless })) }); await expect(page.locator('#span-page-count')).toHaveText('1');
-  await page.getByRole('button', { name: 'Converter arquivos', exact: true }).click(); await page.getByRole('button', { name: 'PDF para Word (DOCX)', exact: true }).click(); await page.locator('#docx-tables').check();
+  await page.getByRole('button', { name: /^Converter arquivos(?:\s|$)/ }).click(); await page.getByRole('button', { name: 'PDF para Word (DOCX)', exact: true }).click(); await page.locator('#docx-tables').check();
   const download = page.waitForEvent('download'); await page.locator('#btn-executar-acao').click(); const docx = await readFile(await (await download).path());
   await page.getByRole('button', { name: 'Office para PDF', exact: true }).click(); await page.locator('#office-file').setInputFiles({ name: 'tabelas.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: docx });
   await page.locator('#btn-executar-acao').click(); await expect(page.locator('#office-result')).toBeVisible({ timeout: 90000 });

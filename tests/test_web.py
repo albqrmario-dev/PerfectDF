@@ -3,6 +3,7 @@
 import io
 import sys
 from typing import Any
+from urllib.parse import unquote
 from fastapi.testclient import TestClient
 import pymupdf
 import pytest
@@ -162,6 +163,95 @@ def test_request_validation_error_422() -> None:
     assert response.json() == {
         "erro": "Dados da requisição inválidos ou incompletos."
     }
+
+
+@pytest.mark.parametrize("paginas", ["abc", "1-", "0", "1,,2"])
+@pytest.mark.parametrize(
+    "rota, dados",
+    [
+        ("/api/paginas/girar", {}),
+        ("/api/paginas/extrair", {}),
+        ("/api/paginas/excluir", {}),
+        ("/api/anotacoes/marca-dagua", {"texto": "Teste"}),
+        ("/api/anotacoes/numerar", {}),
+        ("/api/anotacoes/destacar", {"termo": "teste"}),
+        ("/api/texto/extrair", {}),
+        ("/api/processar", {"operacao": "girar"}),
+    ],
+)
+def test_selecao_malformada_retorna_400(
+    rota: str, dados: dict[str, str], paginas: str
+) -> None:
+    response = client.post(
+        rota,
+        files={"arquivo": ("doc.pdf", _criar_pdf_exemplo(), "application/pdf")},
+        data={**dados, "paginas": paginas},
+    )
+    assert response.status_code == 400
+    assert response.json()["erro"]
+
+
+@pytest.mark.parametrize(
+    "rota, dados, prefixo",
+    [
+        ("/api/paginas/girar", {}, "girado_"),
+        ("/api/paginas/extrair", {"paginas": "1"}, "extraido_"),
+        ("/api/paginas/excluir", {"paginas": "1"}, "excluido_"),
+        ("/api/paginas/reordenar", {"ordem": "2,1"}, "reordenado_"),
+        ("/api/anotacoes/marca-dagua", {"texto": "Teste"}, "marcadagua_"),
+        ("/api/anotacoes/numerar", {}, "numerado_"),
+        ("/api/anotacoes/nota", {"texto": "Nota"}, "com_nota_"),
+        ("/api/anotacoes/destacar", {"termo": "teste"}, "destacado_"),
+        ("/api/formularios/preencher", {"dados_json": '{"nome":"Maria"}'}, "preenchido_"),
+        ("/api/formularios/achatar", {}, "achatado_"),
+        ("/api/texto/adicionar", {"texto": "Novo"}, "texto_inserido_"),
+        ("/api/metadados/editar", {"titulo": "Novo"}, "metadados_"),
+        ("/api/compressao/comprimir", {}, "comprimido_"),
+        ("/api/seguranca/proteger", {"senha_usuario": "teste"}, "protegido_"),
+        ("/api/seguranca/remover-senha", {"senha": "teste"}, "desbloqueado_"),
+    ],
+)
+def test_download_pdf_com_nome_unicode(
+    rota: str, dados: dict[str, str], prefixo: str
+) -> None:
+    nome = "relatório-📄.pdf"
+    with pymupdf.open(stream=_criar_pdf_exemplo(), filetype="pdf") as doc:
+        campo = pymupdf.Widget()
+        campo.field_name = "nome"
+        campo.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        campo.rect = pymupdf.Rect(50, 100, 200, 130)
+        doc[0].add_widget(campo)
+        if rota == "/api/seguranca/remover-senha":
+            conteudo = doc.tobytes(
+                encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                user_pw="teste", owner_pw="dono",
+            )
+        else:
+            conteudo = doc.tobytes()
+    response = client.post(
+        rota,
+        files={"arquivo": (nome, conteudo, "application/pdf")},
+        data=dados,
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    disposition = response.headers["content-disposition"]
+    disposition.encode("ascii")
+    assert unquote(disposition.split("filename*=UTF-8''", 1)[1]) == prefixo + nome
+    with pymupdf.open(stream=response.content, filetype="pdf") as doc:
+        assert len(doc) > 0
+
+
+def test_nome_download_nao_injeta_cabecalhos() -> None:
+    from perfectdf.web.app import _resposta_pdf
+
+    response = _resposta_pdf(b"pdf", '../pasta\\relatório";\r\nX-Injetado: sim.pdf')
+    disposition = response.headers["content-disposition"]
+    disposition.encode("ascii")
+    assert "x-injetado" not in response.headers
+    assert "\r" not in disposition and "\n" not in disposition
+    nome = unquote(disposition.split("filename*=UTF-8''", 1)[1])
+    assert nome == 'relatório";X-Injetado: sim.pdf'
 
 
 def test_rota_paginas_extrair_e_excluir() -> None:

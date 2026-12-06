@@ -1,0 +1,44 @@
+name: Verificações
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: npm ci
+      - run: python3 -m pip install -c constraints-python.txt -e '.[dev]'
+      - name: Instalar navegadores e dependências
+        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Build e testes Python, JavaScript e navegador
+        run: npm run check
+      - name: Validar instalação do pacote fora do repositório
+        run: python3 scripts/check-python-package.py
+      - name: Guardar resultados do navegador em caso de falha
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
