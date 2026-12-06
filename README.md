@@ -431,7 +431,7 @@ Abra http://localhost:8000. O build gera `dist/`, incluindo o motor WASM. Não a
 
 ### Navegação por cartões
 
-A interface usa o azul da logo (`#003FFD`) e seis cartões de ferramentas: **Páginas**, **Texto**, **Anotações e assinaturas**, **Formulários**, **Proteção e tamanho** e **Juntar PDFs**. Escolha um cartão e depois a ação desejada nos controles. A navegação lateral foi substituída pelos cartões, que continuam disponíveis de forma compacta com um documento aberto.
+A interface usa o azul da logo (`#003FFD`) e oito cartões de ferramentas: **Páginas**, **Texto**, **Anotações e assinaturas**, **Formulários**, **Proteção e tamanho**, **Juntar PDFs**, **Converter arquivos** e **Comparar e processar em lote**. Escolha um cartão e depois a ação desejada nos controles. A navegação lateral foi substituída pelos cartões, que continuam disponíveis de forma compacta com um documento aberto.
 
 No celular, os cartões aparecem em duas colunas. Com um PDF aberto, a ordem é arquivo, cartões, ajustes e prévia do documento. Os temas claro e escuro e os controles de assinatura também funcionam por toque.
 
@@ -469,10 +469,10 @@ Não configure uma função Python para o site. A Vercel entrega apenas arquivos
 
 A interface mantém operações de páginas, junção, anotações, texto, metadados, formulários, compressão e proteção AES-256. Não há o limite de upload de 50 MB da API no processamento local. O tamanho viável depende da memória e capacidade do dispositivo; PDFs grandes podem exigir um computador. Cada operação tem um prazo de cinco minutos e seu worker é encerrado ao concluir ou falhar para liberar memória.
 
-- A compressão é estrutural e sem rasterizar páginas: o nível médio usa object streams e o alto também otimiza fontes. Não recomprime imagens como o backend Python. Se não houver redução, conserva o arquivo original.
-- Inserção de texto, numeração e marca d'água usam Helvetica com caracteres latinos (incluindo português); caracteres não suportados retornam uma mensagem de erro.
+- A compressão não rasteriza páginas: o nível médio usa object streams e o alto também otimiza fontes. A opção de reduzir imagens permite qualidade JPEG de 20–95 e limitar o maior lado a 1200, 1600 ou 2400 pixels. Textos, vetores e formulários continuam editáveis. Se não houver redução, conserva o arquivo de entrada.
+- Texto adicionado usa as fontes padrão oferecidas na ferramenta (Helvetica, Times e Courier, incluindo variantes em negrito) e caracteres latinos, incluindo português. Numeração e marca d'água usam Helvetica. Caracteres não suportados retornam uma mensagem de erro.
 - Na junção, os campos de cada formulário recebem prefixos como `arquivo1_nome`, para que campos de documentos diferentes continuem independentes. Use “Listar Campos” para consultar os nomes finais.
-- PDFs que exigem senha podem ser abertos pela ferramenta “Remover Senha”, fornecendo a senha correta, e então editados. A extração de texto não faz OCR de páginas digitalizadas.
+- PDFs que exigem senha podem ser abertos pela ferramenta “Remover Senha”, fornecendo a senha correta, e então editados. A extração simples de texto não faz OCR; para digitalizações, use **Converter arquivos → Reconhecer texto (OCR)**.
 - Não há service worker para instalar o site offline. Após os recursos serem carregados, a edição é local; isso não garante recarregar o site sem conexão.
 
 ### Adicionar assinatura desenhada
@@ -538,3 +538,118 @@ pytest -v
 ## 📄 Licença
 
 Este projeto é distribuído sob os termos da licença **GNU Affero General Public License v3.0 (AGPL-3.0)** em conformidade com as dependências do [PyMuPDF](https://pymupdf.readthedocs.io/). Consulte [LICENSE](LICENSE), [THIRD_PARTY.md](THIRD_PARTY.md) e [as instruções de fontes e reconstrução](licenses/README.md) para mais detalhes. A página “Licenças e fontes” do site oferece as licenças e os fontes da versão publicada.
+
+### Edição em etapas e organização visual
+
+Depois de gerar e revisar uma prévia, use **Aplicar e continuar** para torná-la o documento de trabalho da próxima ferramenta. **Baixar PDF** exporta a prévia válida ou o documento já aplicado. **Desfazer** e **Refazer** recuperam etapas aplicadas; **Restaurar original** recupera o arquivo aberto no início da sessão. O histórico guarda até dez etapas anteriores e até 100 MB de arquivos anteriores, além do original e do documento atual. Documentos maiores podem não ter uma etapa disponível para desfazer. O histórico é mantido apenas durante a sessão; abrir outro arquivo inicia um novo histórico.
+
+Em **Páginas → Reordenar páginas**, arraste as miniaturas ou use os botões **Mover antes**, **Mover depois**, **Duplicar** e **Remover**. A sequência numérica permanece disponível para digitação. As mudanças ficam na prévia até clicar em **Aplicar e continuar**. **Cancelar operação** interrompe o processamento e descarta a prévia, preservando o documento de trabalho.
+
+### Converter arquivos no navegador
+
+A categoria **Converter arquivos** oferece:
+
+- **PDF para imagens:** exporte todas as páginas ou intervalos como `3, 1-2` para PNG ou JPG, mantendo a ordem indicada. Escolha de 36 a 600 DPI e qualidade JPG de 1 a 100. O download é um ZIP com uma imagem por página, inclusive quando apenas uma página é escolhida.
+- **Imagens para PDF:** adicione PNG/JPG, organize a lista pelos botões e escolha A4, Carta ou tamanho da imagem, orientação e margens em pontos. Cada imagem ocupa uma página e mantém suas proporções, sem recorte. O resultado é baixado e aberto para continuar editando em uma nova sessão.
+- **PDF para TXT:** exporte texto selecionável em UTF-8, com separadores de página e seleção de intervalos. A ordem de leitura depende da estrutura do documento; páginas digitalizadas sem texto precisam de OCR, disponível em **Converter arquivos → Reconhecer texto (OCR)**.
+
+As conversões usam o documento de trabalho, incluindo alterações confirmadas com **Aplicar e continuar**. Todos os arquivos permanecem no dispositivo. O processamento ocorre em worker, mostra progresso por página/imagem e pode ser cancelado. A exportação de imagens limita cada página a 40 megapixels e o conjunto de imagens a 256 MB antes de montar o ZIP; reduza a resolução ou divida os intervalos se atingir esses limites. Imagens de entrada também devem ter até 40 megapixels. A capacidade efetiva depende da memória do dispositivo.
+
+### Reconhecer texto, extrair imagens e tabelas
+
+Em **Converter arquivos**:
+
+- **Reconhecer texto (OCR):** português, inglês ou ambos, com resolução de 100 a 300 DPI e seleção de páginas. O PDF pesquisável mantém as páginas originais e acrescenta uma camada de texto invisível; confira a prévia e use **Aplicar e continuar** para usar o texto em outras ferramentas. Também é possível baixar TXT. Por padrão, páginas que já contêm texto são preservadas; a opção de reconhecer essas páginas também pode duplicar texto já existente, portanto use-a apenas quando necessário. OCR não garante transcrição perfeita, correção de inclinação ou leitura de manuscritos. O PDF usa caracteres latinos; linhas com outros caracteres geram aviso e podem ser recuperadas na exportação TXT.
+- **Extrair imagens incorporadas:** baixa PNGs na resolução nativa em ZIP, por ocorrência nas páginas selecionadas. Não rasteriza a página inteira e não reproduz seu recorte, transformação ou composição visual. Desenhos vetoriais não são exportados. Limites: 40 megapixels por imagem e 256 MB de imagens por lote.
+- **Extrair tabelas:** detecta colunas pelo alinhamento de texto horizontal, permite restringir a área e informar divisórias em porcentagem da página. A prévia permite editar células antes de baixar CSV ou XLSX. Cada página gera uma tabela/aba; múltiplos CSVs são entregues em ZIP. A área e as divisórias aplicam-se às páginas selecionadas. Para tabelas digitalizadas, aplique OCR primeiro e revise o resultado: células mescladas, múltiplas tabelas, linhas quebradas e leiautes complexos exigem ajustes. A prévia mostra 50 linhas por vez; os controles navegam pelo restante, e a exportação inclui todas as linhas. Limites: 100 páginas, 1000 linhas por página, 50 colunas e 100 mil células no arquivo exportado. Valores são preservados como texto, inclusive números, datas e zeros à esquerda.
+
+O OCR executa uma página de cada vez, limita a rasterização a 40 megapixels por página e libera os workers ao terminar ou cancelar. Os recursos OCR (aproximadamente 48 MB para todas as variantes e idiomas distribuídos) são separados do carregamento inicial; o navegador baixa apenas os módulos e idiomas necessários à tarefa. Os documentos permanecem locais. Os mesmos limites de tempo por operação e de memória do dispositivo continuam aplicáveis.
+
+### Word e outros arquivos Office
+
+Em **Converter arquivos → PDF para Word (DOCX)**, escolha:
+
+- **Texto editável e imagens:** reconstrói linhas de texto com tamanho de fonte, negrito, itálico e cor, além das imagens incorporadas. **Reconstruir tabelas por bordas e alinhamento** fica ativado por padrão e gera grades com larguras explícitas. Detecta tabelas separadas na mesma página, usa bordas vetoriais quando disponíveis e mantém células vazias, texto em várias linhas e mesclagens retangulares reconhecidas. Nas tabelas sem bordas, usa espaços consistentes entre colunas; fragmentos curtos sem estrutura clara permanecem como texto. A remoção do texto da página considera os caracteres efetivamente incluídos nas células, preservando notas laterais e evitando duplicações. Fontes PDF comuns e seus nomes de subconjunto são normalizados para famílias compatíveis com o Office. A estrutura original de parágrafos, fontes personalizadas, colunas, gráficos vetoriais e leiautes complexos não tem fidelidade garantida; revise o resultado no Word ou LibreOffice. Páginas sem texto precisam de OCR antes dessa modalidade. Nas digitalizações com OCR, o fundo da página é omitido no modo editável para evitar duplicar a imagem e o texto reconhecido.
+- **Páginas como imagens:** inclui uma imagem de cada página selecionada, renderizada a 150 DPI, mantendo a aparência geral. O conteúdo dessas páginas não é texto editável no Word. Útil quando o visual é mais importante que a edição. O tamanho físico da página pode ser ajustado para caber nas restrições do Word, e pequenas diferenças de margens e paginação dependem do programa que abrir o DOCX.
+
+Seleção e ordem de páginas usam o campo comum da conversão. Cada página de origem gera uma seção no DOCX. Limites: 100 páginas, 1 milhão de caracteres, imagens de até 40 megapixels e 128 MB de imagens por lote.
+
+Em **Office para PDF**, escolha um **DOCX, XLSX ou PPTX** de até 50 MB. O LibreOffice WebAssembly converte localmente, e o PDF abre no editor para revisão. Use **Baixar PDF convertido** ou escolha outra ferramenta para continuar editando. O documento convertido inicia uma nova sessão de histórico. Arquivos antigos DOC/XLS/PPT, documentos criptografados ou com macros e pacotes com mais de 256 MB declarados após descompactação não são aceitos nesta etapa.
+
+Essa conversão exige **Chrome/Edge atualizado com WebAssembly JSPI**. Navegadores incompatíveis recebem uma explicação e mantêm as demais ferramentas disponíveis. O motor usa aproximadamente 1 GB de memória em execução; prefira um computador. A primeira conversão baixa aproximadamente **80 MB** de recursos do próprio site, sob demanda. O cache HTTP pode reaproveitar os downloads, mas não há garantia de instalação offline. O processamento tem limite de cinco minutos e pode ser cancelado; cancelar remove o iframe e seus contextos, preservando o PDF que já estava aberto.
+
+A conversão usa as fontes disponíveis no motor, o leiaute e as configurações de impressão do arquivo de origem. Planilhas podem ocupar várias páginas; fórmulas são recalculadas pelo LibreOffice e podem diferir do Excel. Apresentações são exportadas como páginas estáticas. Revise fontes, quebras, tabelas, fórmulas, imagens e gráficos antes de usar o resultado. Nenhum arquivo é enviado a um serviço externo.
+
+O build baixa a release Office v0.2.0 com hashes SHA-256 fixados em `licenses/office/runtime.json`. Arquivos grandes permanecem em gzip e são descompactados no navegador, permitindo servir o site estaticamente sem cabeçalhos especiais. Os binários ficam em `static/vendor/office/`, são gerados no build e não entram no Git nem no arquivo de fontes do PerfectDF. O primeiro build também precisa de rede para esses downloads; execuções posteriores reutilizam `.cache/perfectdf/office-v0.2.0/`. Fontes, licenças, commits e instruções de reconstrução estão em **Licenças e fontes → Conversão Office**.
+
+### Remover conteúdo definitivamente
+
+Em **Proteção e tamanho → Remover conteúdo definitivamente**, desenhe uma área sobre a página ou ajuste posição/tamanho em porcentagem, clique em **Adicionar área à remoção** e repita nas páginas necessárias. Também é possível buscar até 50 termos, um por linha, em todas as páginas ou em um intervalo. A busca usa o texto do PDF; digitalizações sem OCR exigem marcação de área. Ela pode localizar variações de maiúsculas/minúsculas, portanto confira a prévia.
+
+O resultado é uma **nova cópia reconstruída a 200 DPI**: o motor aplica as remoções de texto, pixels e desenhos nas áreas escolhidas e renderiza as páginas já alteradas. O arquivo final contém somente essas imagens e uma camada pesquisável reconstruída a partir do texto restante. Não copia os objetos originais das páginas, metadados, anexos, comentários, links ou campos interativos. Valores visíveis de formulários são fixados antes da remoção. A remoção de desenhos que tocam uma área pode atingir o objeto inteiro. Texto com caracteres fora do alfabeto latino continua visível como imagem, mas pode não entrar na camada de busca; um aviso aparece nesses casos.
+
+Essa abordagem perde a edição de texto/vetores e a interatividade do PDF, e pode aumentar o arquivo. Confira visualmente as áreas, procure novamente os termos sensíveis e baixe ou use **Aplicar e continuar**. O original e o histórico continuam locais na sessão, permitindo desfazer a operação; eles não são incluídos no arquivo exportado. Limites: 100 páginas no documento, 500 áreas manuais, 5000 áreas encontradas por busca, 40 megapixels por página e 200 MB de imagens reconstruídas.
+
+### Criar campos de formulário
+
+Em **Formulários → Criar campos**, escolha texto, caixa de seleção ou lista suspensa. Informe um nome único, a página e a posição por desenho ou pelos controles de porcentagem; para listas, informe as opções, uma por linha. Use **Adicionar campo ao formulário** para preparar vários campos e depois gere a prévia. As coordenadas acompanham o PDF mesmo com zoom ou rotação da visualização.
+
+Depois de **Aplicar e continuar**, abra **Preencher formulário** para inserir valores. Os campos novos começam vazios, preservam os campos existentes e podem ser achatados pela ferramenta habitual. A opção de obrigatório grava a propriedade no PDF; a validação de envio depende do leitor de PDF usado. Limites: até 100 campos por operação, nomes únicos de até 100 letras/números/espaços/hífens/sublinhados e até 100 opções distintas por lista.
+
+### Comparar versões de PDF
+
+Em **Comparar e processar em lote → Comparar PDFs**, o documento de trabalho é a versão anterior e o arquivo escolhido é a versão nova. O resultado lista páginas iguais, alteradas, adicionadas e removidas; permite ver as duas versões, um mapa visual de diferenças em vermelho e linhas de texto adicionadas/removidas. **Baixar relatório HTML** gera um arquivo independente, com as imagens e diferenças incluídas e sem dependências externas.
+
+A correspondência usa o **número da página**, sem alinhamento automático de capítulos: inserir uma página pode deslocar as comparações seguintes. A aparência é comparada em prévias com lado maior de até 900 pixels e tolerância de 16/255 por canal; detalhes menores que essa resolução/tolerância podem não aparecer no mapa. Por isso o percentual visual é uma medida da prévia, não de equivalência documental ou validação de assinatura. Metadados, anexos e validade criptográfica não são comparados. Limites: 100 páginas por documento, 2 milhões de caracteres no conjunto e 64 MB de imagens de prévia. O original não é alterado.
+
+### Processar PDFs em lote e reutilizar sequências
+
+Em **Comparar e processar em lote → Processar em lote**, adicione PDFs e monte uma sequência de até dez etapas: girar páginas, comprimir, adicionar marca-d’água, numerar e fixar formulários. As etapas podem ser removidas ou movidas na lista. **Salvar sequência** baixa um JSON de configuração; **Carregar sequência JSON** restaura os ajustes. Esses arquivos não contêm PDFs nem senhas, e não há armazenamento automático dos documentos.
+
+O navegador processa um arquivo por vez e libera seu worker ao terminar. Um erro de arquivo não interrompe os seguintes. O relatório mostra cada resultado e os tamanhos antes/depois; **Baixar resultados e relatório em ZIP** entrega os PDFs concluídos com prefixos numéricos para evitar colisões de nomes, além de `relatorio.json`. A numeração de páginas reinicia em cada PDF. A compressão usa os mesmos níveis estruturais da ferramenta individual.
+
+**Cancelar operação** para a fila e preserva os resultados concluídos. O ZIP parcial registra os arquivos cancelados ou não processados. Alterar os arquivos ou a sequência limpa os resultados anteriores para que o download corresponda à configuração atual. Limites: 20 PDFs, até 100 MB por arquivo, 200 MB de entrada total e 200 MB de resultados por ZIP. Todo o processamento e os downloads são locais.
+
+### Seleção múltipla e inserção no organizador
+
+Em **Páginas → Reordenar páginas**, marque as caixas das miniaturas, ou use **Selecionar todas**. As ações de seleção movem o grupo antes/depois, giram 90°, duplicam, excluem ou mantêm somente as páginas escolhidas. A exclusão fica desabilitada quando deixaria o documento sem páginas. Arrastar uma miniatura selecionada move o grupo selecionado, mantendo sua ordem relativa; os botões oferecem alternativa por teclado e toque.
+
+**Inserir depois da posição** define onde entram páginas novas: 0 é o início e o total de páginas é o fim. Insira uma página em branco A4, Carta ou com o tamanho da página vizinha. Para páginas de outro PDF, informe opcionalmente um intervalo como `3, 1-2` e escolha o arquivo; a ordem indicada é mantida. PDFs protegidos devem ser desbloqueados antes da inserção. A inserção preserva páginas nativas e suas anotações, sem rasterizar o documento.
+
+Cada miniatura mostra um número para usar na sequência digitada e sua posição atual. Páginas novas recebem números adicionais, e páginas duplicadas repetem o número da origem. Alterações na seleção, sem executar uma ação, não mudam o PDF nem invalidam uma prévia pronta. Todas as alterações de conteúdo ficam na prévia até **Aplicar e continuar**, e podem ser desfeitas pelo histórico da sessão.
+
+Ao combinar PDFs, os campos de formulário recebem prefixos `arquivo1_`, `arquivo2_` etc., como na junção. Ao duplicar uma página, seus campos ganham nomes independentes com sufixos `_copia2`, `_copia3` etc. Girar ou preencher uma cópia não modifica a página original. Referências a campos das páginas descartadas são removidas do formulário. Limites: 1000 páginas no resultado, 20 PDFs adicionais e 200 MB de arquivos de origem no processamento. Use a ferramenta específica de remoção definitiva quando precisar eliminar conteúdo sensível de uma cópia reconstruída.
+
+### Posicionar textos e imagens na página
+
+Em **Texto → Adicionar texto**, digite até 2000 caracteres, incluindo quebras de linha. Escolha fonte, tamanho entre 8 e 96 pontos e cor. A caixa aparece no documento: arraste para mover e use o canto para redimensionar. A largura controla a quebra automática de linhas; a altura é calculada pelo motor, com até 100 linhas. A prévia flutuante é desenhada pelo mesmo motor e com as mesmas medidas da exportação. No PDF final, o texto continua selecionável e pesquisável.
+
+Em **Texto → Adicionar imagem**, escolha PNG ou JPG. Arraste e redimensione sobre a página, mantenha a proporção ou desmarque essa opção para ajustar largura e altura separadamente. PNG preserva a transparência. O navegador normaliza a orientação e as cores em um PNG local antes de inserir, para que a imagem no PDF corresponda à prévia. Limites: 50 MB no arquivo escolhido, 40 megapixels e 100 MB no PNG normalizado; reduza as dimensões caso ultrapasse esses limites. Os bytes e dimensões são verificados em worker antes da decodificação no navegador.
+
+As duas ferramentas têm página, posição e dimensões em porcentagem, além de alinhamento à esquerda, centro, direita, topo e base. Esses controles usam a orientação da página no PDF; girar apenas a visualização não muda os valores exportados. Zoom, rolagem e densidade de pixels da tela não são usados como coordenadas do arquivo. É possível transferir o elemento para outra página; a proporção da imagem é recalculada para o novo tamanho de papel.
+
+Com o elemento focado, as setas movem na direção da tela, Shift amplia o passo, `+`/`-` redimensiona e Delete/Backspace remove. Arraste e redimensionamento também aceitam toque. Ao alterar o conteúdo, a posição ou o tamanho, a prévia anterior fica desatualizada e seu download é bloqueado até gerar outra.
+
+Cada ferramenta prepara um elemento por vez. Gere a prévia, confira e use **Aplicar e continuar** antes de inserir o próximo texto ou imagem, ou antes de trocar para a outra ferramenta para compor vários elementos no mesmo PDF. O histórico permite desfazer a aplicação. Elementos novos são inseridos sobre o conteúdo existente; a edição do texto original continua na ferramenta própria. Imagens e prévias temporárias são liberadas ao remover o elemento ou trocar o documento. Nenhum arquivo é enviado ao servidor.
+
+
+### Compressão de imagens com conferência de qualidade
+
+Em **Segurança → Comprimir PDF**, marque **Também reduzir imagens** para habilitar a recompressão com perda de qualidade. A qualidade padrão é 75 e a resolução é mantida por padrão. O limite opcional só reduz imagens maiores e conserva a proporção; uma imagem compartilhada entre páginas é processada uma vez. Cada substituição precisa reduzir o tamanho do stream, e o PDF final nunca substitui o arquivo de entrada por um maior.
+
+São elegíveis imagens opacas RGB/cinza de 8 bits, incluindo perfis ICC RGB convertidos para RGB pelo MuPDF. Máscaras, transparências, CMYK, cores indexadas/especiais, decodificações personalizadas e imagens acima de 40 megapixels são preservadas. A operação aceita até 120 megapixels de imagens elegíveis e 100 mil objetos; ao exceder o limite, informa o erro sem modificar o documento. A compressão estrutural continua disponível para esses arquivos.
+
+Clique em **Gerar prévia**, alterne **Original/Prévia** e use o zoom para conferir detalhes. O indicador informa tamanhos antes/depois e a redução percentual, ou avisa quando o arquivo foi mantido sem redução. Alterar qualidade, resolução ou outras opções bloqueia o download e a aplicação até gerar outra prévia. **Aplicar e continuar**, desfazer e refazer usam o histórico existente. Tudo é processado localmente, sem upload. No processamento em lote, os níveis de compressão estrutural permanecem disponíveis.
+
+### Divisão avançada, recorte e tamanho de página
+
+Em **Páginas → Dividir PDF**, escolha grupos de tamanho fixo, um arquivo por página ou intervalos personalizados. Por exemplo, `3,1; 2` cria uma parte com as páginas 3 e 1 nessa ordem e outra com a página 2. Cada grupo pode ser revisado pelo seletor **Parte para revisar**. **Gerar prévia**, **Baixar PDF** e **Aplicar e continuar** usam somente essa parte; **Baixar todas as partes em ZIP** gera todos os PDFs, com nomes `parte_001.pdf` etc., e `indice.json` com a correspondência das páginas originais. Formulários das partes continuam preenchíveis, e campos de páginas descartadas são removidos da árvore de formulário. Não repita uma página dentro do mesmo grupo; grupos diferentes podem reutilizar páginas. Limites: 100 MB na entrada, 1000 páginas no documento de origem, 200 partes, 2000 páginas de saída e 256 MB no conjunto de PDFs. Alterar as configurações cancela uma geração de ZIP em andamento.
+
+Em **Páginas → Recortar páginas**, desenhe a área com mouse/toque ou ajuste esquerda, topo, largura e altura em porcentagem. A página de referência serve para desenhar; o campo **Páginas** define onde aplicar o recorte proporcional, incluindo páginas de tamanhos diferentes. Vazio seleciona todas. O recorte respeita a orientação original, os recortes anteriores, o zoom e a rotação de visualização. Deve manter pelo menos 18 pontos em cada dimensão. **O recorte apenas limita a área visível: o conteúdo externo permanece no arquivo.** Para apagar dados, use a ferramenta de remoção definitiva de conteúdo.
+
+Em **Páginas → Redimensionar páginas**, escolha A4, A3, Carta, Ofício/Legal ou medidas personalizadas em milímetros, orientação e margem mínima. A orientação paisagem troca as medidas base de largura/altura, inclusive no modo personalizado. O conteúdo visível é escalado proporcionalmente e centralizado, com bordas extras se a proporção do papel for diferente. Medidas personalizadas: 12,7–5080 mm; a margem precisa deixar ao menos 18 pontos de área útil em cada dimensão. O campo **Páginas** limita a alteração; vazio seleciona todas.
+
+O redimensionamento mantém texto selecionável, vetores, imagens, anotações, links e campos de formulário. Ajusta coordenadas de destinos internos explícitos e nomeados e conserva a rotação intrínseca das páginas; áreas de conteúdo e aparências de anotações ocultadas por recortes anteriores continuam limitadas à região visível. Campos inteiramente fora dessa região ficam ocultos. O PDF não é rasterizado. Gere e confira a prévia antes de baixar ou aplicar; alterações nas opções invalidam a prévia. Aplicar, desfazer, refazer e restaurar original seguem o histórico da sessão. Todo o processamento é local.
+
+
+A detecção de tabelas para DOCX tem limites de 200 mil caracteres por página, 4 mil segmentos vetoriais, 50 colunas, 1000 linhas e 10 mil posições na grade por tabela. Quando a grade é ambígua ou excede esses limites, o texto é mantido no fluxo editável. Cores de fundo, bordas decorativas, tabelas aninhadas, cabeçalhos verticais, mesclagens irregulares e fontes indisponíveis podem exigir ajustes no editor de documentos. A exportação CSV/XLSX mantém seu fluxo próprio de revisão e divisórias manuais.

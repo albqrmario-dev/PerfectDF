@@ -1,6 +1,10 @@
 import { cp, mkdir, rm, copyFile } from 'node:fs/promises';
+import { prepareOffice } from './prepare-office.mjs';
+import { prepareOCR } from './prepare-ocr.mjs';
 import { publishSources } from './publish-sources.mjs';
 const source = 'perfectdf/web/static';
+await prepareOCR();
+await prepareOffice();
 await mkdir(`${source}/vendor/mupdf`, { recursive: true });
 for (const name of ['mupdf.js', 'mupdf-wasm.js', 'mupdf-wasm.wasm']) {
   await copyFile(`node_modules/mupdf/dist/${name}`, `${source}/vendor/mupdf/${name}`);

@@ -29,3 +29,29 @@ test('the build ships complete license files and replaces the old viewer', async
   assert.equal(lock.packages['node_modules/pdfjs-dist'].version, '6.5.438');
   await assert.rejects(stat('dist/static/vendor/pdfjs/pdf.min.js'), { code: 'ENOENT' });
 });
+
+test('OCR resources, pinned languages and license notices are self-hosted', async () => {
+  const manifest = JSON.parse(await readFile('dist/sources/manifest.json', 'utf8'));
+  assert.equal(manifest.ocr.tesseract, '7.0.0');
+  for (const path of ['static/vendor/ocr/tesseract.esm.min.js', 'static/vendor/ocr/worker.min.js',
+    'static/vendor/ocr/core/tesseract-core-lstm.wasm.js', 'static/vendor/ocr/core/tesseract-core-simd-lstm.wasm.js',
+    'static/vendor/ocr/core/tesseract-core-relaxedsimd-lstm.wasm.js', 'static/vendor/ocr/lang/eng.traineddata.gz',
+    'static/vendor/ocr/lang/por.traineddata.gz', 'static/vendor/ocr/LICENSE-tesseract.md', 'static/vendor/ocr/LICENSE-core',
+    'static/vendor/ocr/lang/LICENSE-traineddata', 'static/vendor/ocr/licenses/zlibjs.txt']) {
+    assert.ok((await stat('dist/' + path)).size > 0, path);
+  }
+  const worker = await readFile('dist/static/ocr-worker.js', 'utf8');
+  assert.match(worker, /workerBlobURL: false/); assert.doesNotMatch(worker, /https:\/\//);
+});
+
+test('Office runtime stays compressed, versioned and verifiable on static hosting', async () => {
+  const manifest = JSON.parse(await readFile('dist/sources/manifest.json', 'utf8'));
+  assert.equal(manifest.office.version, 'v0.2.0');
+  const wasm = await readFile('dist/static/vendor/office/bin/soffice.wasm.gz');
+  assert.equal(createHash('sha256').update(wasm).digest('hex'), manifest.office.assets['soffice.wasm.gz']);
+  for (const path of ['dist/static/vendor/office/bin/soffice.data.gz', 'dist/static/vendor/office/bin/soffice.js', 'dist/static/vendor/office/bin/soffice.data.js.metadata', 'dist/licenses/office/COPYING.MPL', 'dist/licenses/office/third-party-license.xml', 'dist/sources/libreoffice-wasm-source.tar.gz']) {
+    assert.ok((await stat(path)).size > 0, path);
+  }
+  const engine = await readFile('dist/static/vendor/office/engine.html', 'utf8');
+  assert.match(engine, /e.source !== parent/); assert.match(engine, /MacroSecurityLevel/);
+});

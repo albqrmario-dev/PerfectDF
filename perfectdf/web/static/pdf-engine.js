@@ -1,3 +1,13 @@
+import { splitDocument, cropPages, resizePages } from './page-layout-engine.js';
+import { compressImages } from './compression-engine.js';
+import { previewText, insertContent, inspectPlacementImage } from './content-engine.js';
+import { organizePages } from './page-organization.js';
+import { comparePDFs } from './comparison-engine.js';
+import { redactDocument, createFormFields, processPipeline, packageBatch } from './advanced-engine.js';
+import { pdfToDocx } from './docx-engine.js';
+import { embeddedImages, extractTables } from './document-extraction.js';
+import { exportTables } from './spreadsheet.js';
+import { imagesToPdf, exportPdf } from './conversion-engine.js';
 // Runs once inside a disposable worker. Terminating the worker releases WASM memory.
 import * as mupdf from './vendor/mupdf/mupdf.js';
 
@@ -77,6 +87,37 @@ function drawText(doc, page, text, x, y, size = 12, color = [0, 0, 0], opacity =
   else if (!existing.isNull()) contents.push(existing);
   contents.push(doc.addStream(`Q\n${content}`, {}));
   object.put('Contents', contents);
+}
+
+export function appendOCRLines(doc, page, lines, scale) {
+  if (!lines.length) return;
+  const bounds = page.getBounds(), font = new mupdf.Font('Helvetica');
+  const object = page.getObject(), resources = copyDict(doc, object.getInheritable('Resources'));
+  const fonts = copyDict(doc, resources.get('Font'));
+  let index = 0; while (!fonts.get(`PerfectDFOCR${index}`).isNull()) index++;
+  const name = `PerfectDFOCR${index}`;
+  try {
+    fonts.put(name, doc.addSimpleFont(font, 'Latin')); resources.put('Font', fonts); object.put('Resources', resources);
+    const content = [`q ${mupdf.Matrix.invert(page.getTransform()).join(' ')} cm BT 3 Tr`];
+    for (const line of lines) {
+      // Word boxes retain column spacing for subsequent table extraction.
+      const words = line.words?.length ? line.words : [line];
+      for (const word of words) {
+        const text = word.text.trim(); if (!text) continue;
+        const { x0, y0, x1, y1 } = word.bbox;
+        const size = Math.max(1, (y1 - y0) / scale);
+        const width = [...text].reduce((sum, c) => sum + font.advanceGlyph(font.encodeCharacter(c)) * size, 0);
+        if (!width) continue;
+        const stretch = ((x1 - x0) / scale) / width * 100;
+        content.push(`/${name} ${size} Tf ${stretch} Tz 1 0 0 -1 ${bounds[0] + x0 / scale} ${bounds[1] + y1 / scale - size * 0.15} Tm <${textHex(text + ' ')}> Tj`);
+      }
+    }
+    content.push('ET Q');
+    const contents = doc.newArray(), existing = object.get('Contents');
+    contents.push(doc.addStream('q', {}));
+    if (existing.isArray()) existing.forEach(value => contents.push(value)); else if (!existing.isNull()) contents.push(existing);
+    contents.push(doc.addStream(`Q\n${content.join('\n')}`, {})); object.put('Contents', contents);
+  } finally { font.destroy(); }
 }
 
 function drawCenteredWatermark(doc, page, text, opacity, angle, size) {
@@ -278,7 +319,15 @@ function addSignature(doc, value) {
   } finally { page.destroy(); }
 }
 
-export function processPdf({ operation, fields = {}, files }) {
+export function processPdf({ operation, fields = {}, files }, progress) {
+  if (operation === 'conteudo/inspecionar-imagem') return inspectPlacementImage(files);
+  if (operation === 'conteudo/medir-texto') return previewText(fields, drawText);
+  if (operation === 'paginas/organizar') return organizePages(files, fields, processPdf, progress);
+  if (operation === 'comparacao/comparar') return comparePDFs(files, progress);
+  if (operation === 'automacao/processar') return processPipeline(files, fields, processPdf, progress);
+  if (operation === 'automacao/empacotar') return packageBatch(files, fields);
+  if (operation === 'tabelas/exportar') return exportTables(JSON.parse(fields.tabelas || '[]'), fields.formato);
+  if (operation === 'conversao/imagens-pdf') return imagesToPdf(files, fields, progress);
   let doc;
   const loaded = [];
   try {
@@ -342,6 +391,16 @@ export function processPdf({ operation, fields = {}, files }) {
       if (destinationFields.length) doc.getTrailer().get('Root').put('AcroForm', destinationForm);
     } else doc = read(files[0]);
     const total = doc.countPages();
+    if (operation === 'paginas/dividir') return splitDocument(files, total, fields, processPdf, progress);
+    if (operation === 'paginas/recortar') return cropPages(doc, [...new Set(pages(fields.paginas, total, true))], fields, progress);
+    if (operation === 'paginas/redimensionar') return resizePages(doc, [...new Set(pages(fields.paginas, total, true))], fields, progress);
+    if (operation === 'conteudo/inserir') return insertContent(doc, files, fields, drawText);
+    if (operation === 'seguranca/remover-conteudo') return redactDocument(doc, fields, pages(fields.paginas, total, true), appendOCRLines, progress);
+    if (operation === 'formularios/criar') return createFormFields(doc, fields, progress);
+    if (operation === 'conversao/pdf-docx') return pdfToDocx(doc, pages(fields.paginas, total, true), fields, progress);
+    if (operation === 'conversao/extrair-imagens') return embeddedImages(doc, pages(fields.paginas, total, true), progress);
+    if (operation === 'tabelas/extrair') return extractTables(doc, pages(fields.paginas, total, true), fields, progress);
+    if (operation === 'conversao/exportar') return exportPdf(doc, pages(fields.paginas, total, true), fields, progress);
     if (operation === 'inspecionar') return { json: { tamanho: files[0].bytes.byteLength, total_paginas: total } };
     let options = { garbage: 4, compress: true, 'compress-fonts': true, 'compress-images': true };
     const pageIndex = () => pages(String(fields.pagina || 1), total)[0];
@@ -390,6 +449,7 @@ export function processPdf({ operation, fields = {}, files }) {
       if (!['baixo', 'medio', 'alto'].includes(fields.nivel)) throw new Error('Nível de compressão inválido.');
       if (fields.nivel !== 'baixo') options['objstms'] = true;
       if (fields.nivel === 'alto') doc.subsetFonts();
+      compressImages(doc, fields, progress);
     } else if (operation === 'formularios/achatar') {
       doc.bake(false, true);
     } else if (['formularios/listar', 'formularios/preencher'].includes(operation)) {

@@ -14,3 +14,5 @@ playwright-report/
 test-results/
 perfectdf/web/static/vendor/pdfjs/
 .cache/
+perfectdf/web/static/vendor/ocr/
+perfectdf/web/static/vendor/office/

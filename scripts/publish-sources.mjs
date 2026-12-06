@@ -27,7 +27,9 @@ export async function publishSources() {
     await rm(archive);
     throw new Error('Cache das fontes MuPDF inválido. Execute o build novamente para baixar uma cópia verificada.');
   }
+  const office = await json('licenses/office/runtime.json');
   await mkdir('dist/sources', { recursive: true });
+  await copyFile(`.cache/perfectdf/office-${office.version}/libreoffice-wasm-source.tar.gz`, 'dist/sources/libreoffice-wasm-source.tar.gz');
   await copyFile(archive, `dist/sources/mupdf-${mupdf.version}-source.tar.gz`);
   await cp('licenses', 'dist/licenses', { recursive: true });
   await copyFile('THIRD_PARTY.md', 'dist/licenses/THIRD_PARTY.md');
@@ -38,17 +40,25 @@ export async function publishSources() {
   execFileSync('tar', ['-czf', 'dist/sources/perfectdf-source.tar.gz',
     '--exclude=__pycache__', '--exclude=*.pyc', '--exclude=.env', '--exclude=.env.*',
     '--exclude=*.pem', '--exclude=*.key', '--exclude=.DS_Store', '--exclude=perfectdf/web/static/vendor/mupdf',
-    '--exclude=perfectdf/web/static/vendor/pdfjs', ...entries]);
+    '--exclude=perfectdf/web/static/vendor/pdfjs', '--exclude=perfectdf/web/static/vendor/ocr', '--exclude=perfectdf/web/static/vendor/office', ...entries]);
   const hashes = {};
   for (const path of ['static/vendor/mupdf/mupdf.js', 'static/vendor/mupdf/mupdf-wasm.js',
     'static/vendor/mupdf/mupdf-wasm.wasm', 'static/vendor/pdfjs/pdf.min.mjs',
-    'static/vendor/pdfjs/pdf.worker.min.mjs', 'sources/perfectdf-source.tar.gz']) {
+    'static/vendor/pdfjs/pdf.worker.min.mjs', 'static/vendor/ocr/tesseract.esm.min.js',
+    'static/vendor/ocr/worker.min.js', 'static/vendor/ocr/lang/por.traineddata.gz',
+    'static/vendor/ocr/lang/eng.traineddata.gz', 'sources/perfectdf-source.tar.gz',
+    'static/vendor/office/bin/soffice.wasm.gz', 'static/vendor/office/bin/soffice.data.gz',
+    'static/vendor/office/bin/soffice.js', 'static/vendor/office/engine.html', 'sources/libreoffice-wasm-source.tar.gz']) {
     hashes[path] = await sha256(`dist/${path}`);
   }
   await writeFile('dist/sources/manifest.json', JSON.stringify({
     perfectdf: { version: (await json('package.json')).version, source: '/sources/perfectdf-source.tar.gz' },
     mupdf: { ...sources.mupdf, source: `/sources/mupdf-${mupdf.version}-source.tar.gz` },
-    pdfjs: sources.pdfjs, sha256: hashes,
+    pdfjs: sources.pdfjs,
+    office: { ...office, publishedSource: '/sources/libreoffice-wasm-source.tar.gz' },
+    ocr: { tesseract: (await json('node_modules/tesseract.js/package.json')).version, core: (await json('node_modules/tesseract.js-core/package.json')).version,
+      por: (await json('node_modules/@tesseract.js-data/por/package.json')).version, eng: (await json('node_modules/@tesseract.js-data/eng/package.json')).version },
+    sha256: hashes,
   }, null, 2) + '\n');
   await copyFile('perfectdf/web/static/licenses.html', 'dist/licenses.html');
 }

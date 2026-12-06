@@ -43,6 +43,55 @@ const initializePerfectDF = () => {
   const tabPanes = document.querySelectorAll(".tab-pane");
   let activeTabId = "tab-paginas";
 
+  const applyPreview = document.getElementById('btn-aplicar-previa');
+  const undoButton = document.getElementById('btn-desfazer');
+  const redoButton = document.getElementById('btn-refazer');
+  const restoreButton = document.getElementById('btn-restaurar');
+  const cancelButton = document.getElementById('btn-cancelar');
+  let sessionOriginal = null, undoFiles = [], redoFiles = [];
+  let pageOrganizer = null;
+  function updateHistory() {
+    const busy = Boolean(activeJob);
+    applyPreview.disabled = !canDownloadPreview();
+    undoButton.disabled = busy || !undoFiles.length;
+    redoButton.disabled = busy || !redoFiles.length;
+    restoreButton.disabled = busy || !sessionOriginal || sessionOriginal === currentFile;
+    cancelButton.disabled = !busy;
+    document.getElementById('history-status').textContent = currentFile
+      ? `${undoFiles.length} alteração(ões) disponível(is) para desfazer. Histórico limitado a 10 etapas e 100 MB; original preservado.` : '';
+  }
+  function trimHistory() {
+    while (undoFiles.length > 10 || undoFiles.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) undoFiles.shift();
+  }
+  applyPreview.addEventListener('click', async () => {
+    if (!canDownloadPreview()) return;
+    const next = new File([previewBlob], previewDownloadName || currentFile.name, { type: 'application/pdf' });
+    undoFiles.push(currentFile); redoFiles = []; trimHistory();
+    await handleFile(next, true);
+    showFeedback('Alterações aplicadas. Escolha a próxima ferramenta ou baixe o documento atual.', 'success');
+  });
+  undoButton.addEventListener('click', () => {
+    if (activeJob || !undoFiles.length) return;
+    redoFiles.push(currentFile); handleFile(undoFiles.pop(), true);
+  });
+  redoButton.addEventListener('click', () => {
+    if (activeJob || !redoFiles.length) return;
+    undoFiles.push(currentFile); trimHistory(); handleFile(redoFiles.pop(), true);
+  });
+  restoreButton.addEventListener('click', () => {
+    if (activeJob || !sessionOriginal) return;
+    undoFiles.push(currentFile); redoFiles = []; trimHistory(); handleFile(sessionOriginal, true);
+  });
+  cancelButton.addEventListener('click', () => {
+    discardPreview(); updatePrimaryAction();
+    showFeedback('Operação cancelada. O documento atual foi preservado.', 'info');
+  });
+  let conversionImages = [];
+  let officeFile = null, officeResult = null;
+  let extractedTables = null, tableSource = null, tableRowStart = 0;
+  let reviewTools = null;
+  let contentEditor = null;
+  let pageTools = null, sourcePageCount = 0;
   let currentFile = null;
   let originalFile = null;
   // Mantém a prévia para alternar entre documentos e baixar depois.
@@ -122,6 +171,8 @@ const initializePerfectDF = () => {
 
   function getActiveOperationKey() {
     const selectors = {
+      "tab-revisao": "select-sub-revisao",
+      "tab-conversao": "select-sub-conversao",
       "tab-paginas": "select-sub-paginas",
       "tab-anotacoes": "select-sub-anotacoes",
       "tab-formularios": "select-sub-formularios",
@@ -139,7 +190,7 @@ const initializePerfectDF = () => {
       return ["preencher", "achatar"].includes(document.getElementById("select-sub-formularios")?.value);
     }
     if (activeTabId === "tab-texto") {
-      return ["adicionar-texto", "editar-metadados", "editar-texto"].includes(document.getElementById("select-sub-texto")?.value);
+      return ["adicionar-texto", "adicionar-imagem", "editar-metadados", "editar-texto"].includes(document.getElementById("select-sub-texto")?.value);
     }
     return activeTabId === "tab-seguranca"
       && document.getElementById("select-sub-seguranca")?.value === "comprimir";
@@ -151,7 +202,8 @@ const initializePerfectDF = () => {
   }
 
   function updatePreviewDownload() {
-    if (btnBaixarPrevia) btnBaixarPrevia.disabled = !canDownloadPreview();
+    if (btnBaixarPrevia) btnBaixarPrevia.disabled = !canDownloadPreview() && !(currentFile && currentFile !== sessionOriginal && !previewBlob && !activeJob);
+    updateHistory();
     if (avisoPreviaDesatualizada) {
       const stale = Boolean(previewBlob && (previewIsStale || previewRevision !== editRevision || previewSource !== currentFile));
       avisoPreviaDesatualizada.classList.toggle('hidden', !stale);
@@ -164,6 +216,8 @@ const initializePerfectDF = () => {
     document.getElementById('footer-pages').textContent = currentPdfDoc?.numPages || '—';
     syncTextTargets();
     signatureEditor.sync();
+    contentEditor?.sync();
+    reviewTools?.sync();
     const hasOriginal = Boolean(originalFile);
     const hasPreview = Boolean(previewBlob);
     if (btnMostrarOriginal) {
@@ -196,13 +250,30 @@ const initializePerfectDF = () => {
     if (!btnExecutar) return;
     updatePreviewDownload();
     signatureEditor.setBusy(Boolean(activeJob));
+    pageOrganizer?.sync();
+    pageTools?.sync();
+    contentEditor?.sync();
+    document.getElementById('office-download').disabled = Boolean(activeJob) || !officeResult;
+    document.getElementById('table-export').disabled = Boolean(activeJob) || !extractedTables || tableSource !== currentFile;
+
     if (activeJob) {
       btnExecutar.disabled = true;
       btnExecutar.textContent = "Gerando...";
       return;
     }
+    const pageTool = pageTools?.state();
+    if (pageTool) { btnExecutar.textContent = 'Gerar prévia da parte'; btnExecutar.disabled = !pageTool.ready; return; }
+    const placement = contentEditor?.state();
+    if (placement) { btnExecutar.textContent = 'Gerar prévia'; btnExecutar.disabled = !placement.ready; return; }
+    const advanced = reviewTools?.state();
+    if (advanced) { btnExecutar.textContent = advanced.label; btnExecutar.disabled = advanced.disabled; return; }
     const operation = getActiveOperationKey().split(':')[1];
     const labels = { listar: 'Ver campos', 'extrair-texto': 'Extrair texto', proteger: 'Proteger e baixar', 'remover-senha': 'Remover senha e baixar' };
+    if (activeTabId === 'tab-conversao') {
+      btnExecutar.textContent = operation === 'imagens-pdf' ? 'Criar PDF' : operation === 'tabelas' ? 'Detectar e revisar tabelas' : operation === 'ocr' ? 'Reconhecer texto' : operation === 'office-pdf' ? 'Converter e abrir PDF' : 'Converter e baixar';
+      btnExecutar.disabled = operation === 'imagens-pdf' ? !conversionImages.length : operation === 'office-pdf' ? !officeFile || !window.officeSupported() : !currentFile;
+      return;
+    }
     btnExecutar.textContent = isPreviewOperation() ? 'Gerar prévia'
       : activeTabId === 'tab-juntar' ? 'Juntar e baixar' : labels[operation] || 'Aplicar';
     btnExecutar.disabled = (activeTabId === 'tab-juntar' && joinFiles.length < 2)
@@ -225,7 +296,9 @@ const initializePerfectDF = () => {
   function cancelOperation() {
     const job = activeJob; activeJob = null;
     job?.controller.abort();
+    if (job) reviewTools?.cancelled(job);
     previewIsGenerating = false;
+    if (job?.tab === 'tab-conversao') document.getElementById('conversion-progress').textContent = '';
     if (job && viewerLoadingTask && !currentPdfDoc) disposeViewer();
   }
   function beginOperation() {
@@ -233,10 +306,11 @@ const initializePerfectDF = () => {
     viewSelection++;
     const job = { revision: editRevision, source: currentFile, tool: getActiveOperationKey(), tab: activeTabId, controller: new AbortController() };
     activeJob = job;
+    updateHistory();
     return job;
   }
   function isCurrentJob(job) {
-    return activeJob === job && !job.controller.signal.aborted && job.source === currentFile && job.tool === getActiveOperationKey();
+    return activeJob === job && !job.controller.signal.aborted && job.source === currentFile && job.tool === getActiveOperationKey() && (!job.officeSource || job.officeSource === officeFile);
   }
 
   function discardPreview(restoreOriginal = true) {
@@ -279,7 +353,15 @@ const initializePerfectDF = () => {
   }
 
   function handleToolFieldChange(event) {
+    if (['conversion-pages', 'table-area', 'table-columns'].includes(event.target.id)) invalidateTables();
+    if (activeJob && (activeJob.tab === 'tab-revisao' || ['tab-seguranca:remover-conteudo', 'tab-formularios:criar', 'tab-paginas:dividir', 'tab-paginas:recortar', 'tab-paginas:redimensionar'].includes(activeJob.tool))) cancelOperation();
+    if (activeJob?.tab === 'tab-conversao') {
+      cancelOperation();
+      document.getElementById('conversion-progress').textContent = '';
+    }
     const operationSelectors = new Set([
+      "select-sub-revisao",
+      "select-sub-conversao",
       "select-sub-paginas",
       "select-sub-anotacoes",
       "select-sub-formularios",
@@ -300,6 +382,7 @@ const initializePerfectDF = () => {
       updatePreviewControls();
     }
     updatePrimaryAction();
+    reviewTools?.sync();
   }
 
   tabPanes.forEach((pane) => {
@@ -311,6 +394,7 @@ const initializePerfectDF = () => {
   if (btnMostrarPrevia) btnMostrarPrevia.addEventListener("click", showPreviewDocument);
   if (btnBaixarPrevia) {
     btnBaixarPrevia.addEventListener("click", () => {
+      if (!previewBlob && currentFile && currentFile !== sessionOriginal && !activeJob) { downloadBlob(currentFile, currentFile.name); return; }
       if (!canDownloadPreview()) {
         showFeedback('Gere uma nova prévia do documento atual antes de baixar.', 'info');
         updatePreviewDownload();
@@ -426,11 +510,12 @@ const initializePerfectDF = () => {
   function updateDropZoneForActiveTab() {
     if (!dropZone) return;
     const merge = activeTabId === 'tab-juntar';
+    const office = activeTabId === 'tab-conversao' && document.getElementById('select-sub-conversao').value === 'office-pdf';
     dropZone.classList.toggle('merge-mode', merge);
     const label = dropZone.querySelector('label');
-    if (label) label.htmlFor = merge ? 'input-multiplos-pdfs' : 'file-input';
+    if (label) label.htmlFor = office ? 'office-file' : merge ? 'input-multiplos-pdfs' : 'file-input';
     const caption = dropZone.querySelector('.upload-label');
-    if (caption) caption.textContent = merge ? 'Escolher PDFs' : 'Escolher PDF';
+    if (caption) caption.textContent = office ? 'Escolher arquivo Office' : merge ? 'Escolher PDFs' : 'Escolher PDF';
   }
 
   tabBtns.forEach((btn) => {
@@ -448,7 +533,7 @@ const initializePerfectDF = () => {
       if (previousTabId !== activeTabId) discardPreview();
 
       if (actionsPanel) {
-        if (currentFile || activeTabId === "tab-juntar") {
+        if (currentFile || activeTabId === "tab-juntar" || activeTabId === "tab-conversao" || activeTabId === "tab-revisao") {
           actionsPanel.classList.remove("hidden");
         } else {
           actionsPanel.classList.add("hidden");
@@ -469,6 +554,230 @@ const initializePerfectDF = () => {
   }
   renderJoinFiles();
 
+  async function renderOrganizer() { await pageOrganizer?.open(); }
+
+  function clearOfficeResult() {
+    officeResult = null; document.getElementById('office-result').classList.add('hidden');
+  }
+  function handleOfficeFile(file) {
+    discardPreview(); clearOfficeResult();
+    if (!file || !/\.(docx|xlsx|pptx)$/i.test(file.name) || !file.size || file.size > 50 * 1024 * 1024) {
+      officeFile = null;
+      document.getElementById('office-file-name').textContent = 'Nenhum arquivo Office escolhido.';
+      showFeedback('Escolha um arquivo DOCX, XLSX ou PPTX de até 50 MB.', 'error');
+    } else {
+      officeFile = file; document.getElementById('office-file-name').textContent = `${file.name} (${formatBytes(file.size)})`;
+      clearFeedback();
+    }
+    updatePrimaryAction();
+  }
+  document.getElementById('office-file').addEventListener('change', event => {
+    handleOfficeFile(event.target.files[0]); event.target.value = '';
+  });
+  document.getElementById('office-download').addEventListener('click', () => {
+    if (officeResult && !activeJob) downloadBlob(officeResult.file, officeResult.name);
+  });
+  document.getElementById('office-requirements').textContent = window.officeSupported()
+    ? 'Navegador compatível. DOCX, XLSX e PPTX de até 50 MB; arquivos antigos DOC, XLS e PPT e documentos com senha não são aceitos nesta etapa.'
+    : 'Esta conversão requer Chrome ou Edge atualizado com WebAssembly JSPI. As demais ferramentas continuam disponíveis neste navegador.';
+  async function executeOfficeConversion() {
+    if (!officeFile || activeJob || !window.officeSupported()) return;
+    const file = officeFile, job = beginOperation(); job.officeSource = file;
+    clearOfficeResult(); updatePrimaryAction(); conversionProgress.textContent = 'Preparando conversão Office…';
+    try {
+      const blob = await window.officeToPDF(file, { signal: job.controller.signal, onProgress: ({ stage }) => {
+        if (isCurrentJob(job)) conversionProgress.textContent = stage;
+      } });
+      if (!isCurrentJob(job)) return;
+      const name = file.name.replace(/\.(docx|xlsx|pptx)$/i, '.pdf');
+      const converted = new File([blob], name, { type: 'application/pdf' });
+      activeJob = null;
+      await handleFile(converted);
+      if (currentFile !== converted || officeFile !== file) return;
+      officeResult = { file: converted, name }; document.getElementById('office-result').classList.remove('hidden');
+      conversionProgress.textContent = 'Conversão concluída. Confira o PDF aberto antes de baixar ou continuar editando.';
+      showFeedback('PDF convertido aberto no editor. Revise fontes e quebras de página.', 'success');
+    } catch (error) {
+      if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
+    } finally {
+      if (activeJob === job) activeJob = null;
+      updatePrimaryAction(); updatePreviewControls();
+    }
+  }
+
+  function invalidateTables() {
+    extractedTables = null; tableSource = null; tableRowStart = 0;
+    document.getElementById('table-review').classList.add('hidden');
+    document.getElementById('table-grid').replaceChildren();
+    document.getElementById('table-export').disabled = true;
+  }
+  function renderTableReview() {
+    if (!extractedTables || tableSource !== currentFile) return;
+    const table = extractedTables[Number(document.getElementById('table-review-page').value) || 0];
+    const grid = document.getElementById('table-grid'); grid.replaceChildren();
+    const element = document.createElement('table'), head = document.createElement('tr');
+    const columns = Math.max(...table.rows.map(row => row.length));
+    const corner = document.createElement('th'); corner.textContent = 'Linha'; head.append(corner);
+    for (let col = 0; col < columns; col++) { const th = document.createElement('th'); th.textContent = `Coluna ${col + 1}`; th.scope = 'col'; head.append(th); }
+    const thead = document.createElement('thead'); thead.append(head); element.append(thead);
+    const tbody = document.createElement('tbody');
+    table.rows.slice(tableRowStart, tableRowStart + 50).forEach((row, index) => {
+      const tr = document.createElement('tr'), label = document.createElement('th'); label.scope = 'row'; label.textContent = tableRowStart + index + 1; tr.append(label);
+      for (let col = 0; col < columns; col++) {
+        const td = document.createElement('td'), input = document.createElement('input'); input.value = row[col] || ''; input.maxLength = 32767;
+        input.setAttribute('aria-label', `Página ${table.pagina}, linha ${tableRowStart + index + 1}, coluna ${col + 1}`);
+        input.addEventListener('input', () => { while (row.length <= col) row.push(''); row[col] = input.value; }); td.append(input); tr.append(td);
+      }
+      tbody.append(tr);
+    });
+    element.append(tbody); grid.append(element);
+    document.getElementById('table-prev').disabled = tableRowStart === 0;
+    document.getElementById('table-next').disabled = tableRowStart + 50 >= table.rows.length;
+    document.getElementById('table-row-status').textContent = `${tableRowStart + 1}–${Math.min(tableRowStart + 50, table.rows.length)} de ${table.rows.length}`;
+    document.getElementById('table-review').classList.remove('hidden');
+  }
+  document.getElementById('table-review-page').addEventListener('change', () => { tableRowStart = 0; renderTableReview(); });
+  for (const [id, direction] of [['table-prev', -1], ['table-next', 1]]) document.getElementById(id).addEventListener('click', () => {
+    tableRowStart += direction * 50; renderTableReview();
+  });
+  document.getElementById('table-export').addEventListener('click', () => executeAdvancedConversion(true));
+  async function executeAdvancedConversion(exportReviewed = false) {
+    if (!currentFile || activeJob || (exportReviewed && (!extractedTables || tableSource !== currentFile))) return;
+    const operation = conversionSelect.value, value = id => document.getElementById(id).value;
+    const job = beginOperation(), body = new FormData(); body.append('arquivo', currentFile);
+    body.append('paginas', value('conversion-pages'));
+    let path = operation === 'pdf-docx' ? '/api/conversao/pdf-docx' : operation === 'ocr' ? '/api/ocr/reconhecer' : operation === 'tabelas' ? '/api/tabelas/extrair' : '/api/conversao/extrair-imagens';
+    const pdfPreview = operation === 'ocr' && value('ocr-format') === 'pdf';
+    if (operation === 'pdf-docx') {
+      body.append('modo', value('docx-mode')); body.append('tabelas', String(document.getElementById('docx-tables').checked));
+    } else if (operation === 'ocr') {
+      body.append('idioma', value('ocr-language')); body.append('formato', value('ocr-format'));
+      body.append('dpi', value('ocr-dpi')); body.append('forcar', String(document.getElementById('ocr-force').checked));
+    } else if (operation === 'tabelas') {
+      body.append('area', value('table-area')); body.append('colunas', value('table-columns'));
+      if (exportReviewed) {
+        path = '/api/tabelas/exportar'; body.delete('arquivo');
+        body.append('formato', value('table-format')); body.append('tabelas', JSON.stringify(extractedTables));
+      } else invalidateTables();
+    }
+    updatePrimaryAction(); conversionProgress.textContent = 'Preparando…';
+    const warnings = [];
+    try {
+      const response = await window.localPdfRequest(path, { body, signal: job.controller.signal,
+        onProgress: progress => {
+          if (!isCurrentJob(job)) return;
+          if (progress.warnings) { warnings.push(...progress.warnings); return; }
+          conversionProgress.textContent = `${progress.stage || 'Processando'}: ${progress.completed} de ${progress.total}`;
+        },
+      });
+      if (!isCurrentJob(job)) return;
+      if (operation === 'tabelas' && !exportReviewed) {
+        const result = await response.json(); if (!isCurrentJob(job)) return;
+        extractedTables = result.tables; tableSource = job.source; tableRowStart = 0;
+        const selector = document.getElementById('table-review-page'); selector.replaceChildren();
+        extractedTables.forEach((table, index) => { const option = document.createElement('option'); option.value = index; option.textContent = `Página ${table.pagina}`; selector.append(option); });
+        renderTableReview(); warnings.push(...result.warnings);
+        conversionProgress.textContent = `${extractedTables.length} tabela(s) para revisar.`;
+      } else {
+        const blob = await response.blob(); if (!isCurrentJob(job)) return;
+        if (pdfPreview) {
+          const loaded = await loadPdfInViewer(await blob.arrayBuffer(), () => isCurrentJob(job));
+          if (!loaded || !isCurrentJob(job)) return;
+          previewBlob = blob; previewDownloadName = 'pesquisavel.pdf'; previewSource = job.source;
+          previewRevision = job.revision; previewToolKey = job.tool; previewIsStale = job.revision !== editRevision;
+          currentViewMode = 'preview'; updatePreviewControls();
+          conversionProgress.textContent = 'OCR concluído. Confira a prévia, baixe ou use Aplicar e continuar.';
+        } else {
+          const filename = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'resultado.zip';
+          downloadBlob(blob, filename); conversionProgress.textContent = `Concluído: ${filename}.`;
+        }
+      }
+      showFeedback(warnings.length ? [...new Set(warnings)].join(' ') : operation === 'tabelas' && !exportReviewed ? 'Revise as células e exporte as tabelas quando estiverem corretas.' : 'Processamento concluído.', warnings.length ? 'info' : 'success');
+    } catch (error) {
+      if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
+    } finally {
+      if (activeJob === job) { activeJob = null; updatePrimaryAction(); updatePreviewControls(); }
+    }
+  }
+
+  const conversionSelect = document.getElementById('select-sub-conversao');
+  const conversionProgress = document.getElementById('conversion-progress');
+  conversionSelect.addEventListener('change', () => {
+    invalidateTables();
+    const advanced = ['ocr', 'extrair-imagens', 'tabelas', 'pdf-docx', 'office-pdf'].includes(conversionSelect.value);
+    for (const [id, operation] of [['ocr-options', 'ocr'], ['embedded-images-hint', 'extrair-imagens'], ['table-options', 'tabelas'], ['docx-options', 'pdf-docx'], ['office-options', 'office-pdf']]) document.getElementById(id).classList.toggle('hidden', conversionSelect.value !== operation);
+    const images = conversionSelect.value === 'imagens-pdf', text = conversionSelect.value === 'pdf-txt';
+    document.getElementById('conversion-pdf-options').classList.toggle('hidden', images || conversionSelect.value === 'office-pdf');
+    document.getElementById('conversion-image-options').classList.toggle('hidden', !images);
+    document.getElementById('conversion-render-options').classList.toggle('hidden', text || advanced);
+    document.getElementById('conversion-text-hint').classList.toggle('hidden', !text);
+    conversionProgress.textContent = '';
+    updateDropZoneForActiveTab();
+  });
+  function renderConversionImages() {
+    const list = document.getElementById('conversion-image-list'); list.replaceChildren();
+    conversionImages.forEach((file, index) => {
+      const row = document.createElement('div'); row.className = 'join-file-item';
+      const name = document.createElement('span'); name.className = 'join-file-name'; name.textContent = `${index + 1}. ${file.name}`; row.append(name);
+      for (const [label, direction, disabled] of [['Subir', -1, index === 0], ['Descer', 1, index === conversionImages.length - 1], ['Remover', 0, false]]) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-text'; button.textContent = label;
+        button.setAttribute('aria-label', `${label} imagem ${index + 1}: ${file.name}`); button.disabled = disabled;
+        button.addEventListener('click', () => {
+          if (activeJob?.tab === 'tab-conversao') { cancelOperation(); updatePrimaryAction(); }
+          if (!direction) conversionImages.splice(index, 1);
+          else [conversionImages[index], conversionImages[index + direction]] = [conversionImages[index + direction], conversionImages[index]];
+          renderConversionImages();
+        }); row.append(button);
+      }
+      list.append(row);
+    });
+    updatePrimaryAction();
+  }
+  document.getElementById('conversion-images').addEventListener('change', event => {
+    if (activeJob?.tab === 'tab-conversao') cancelOperation();
+    const files = Array.from(event.target.files);
+    if (files.some(file => !/\.(png|jpe?g)$/i.test(file.name))) showFeedback('Escolha somente imagens PNG ou JPG.', 'error');
+    else conversionImages.push(...files);
+    event.target.value = ''; renderConversionImages();
+  });
+  async function executeConversion() {
+    if (conversionSelect.value === 'office-pdf') { await executeOfficeConversion(); return; }
+    if (['ocr', 'extrair-imagens', 'tabelas', 'pdf-docx'].includes(conversionSelect.value)) { await executeAdvancedConversion(); return; }
+    const imageMode = conversionSelect.value === 'imagens-pdf';
+    const selectedFiles = imageMode ? [...conversionImages] : currentFile ? [currentFile] : [];
+    if (!selectedFiles.length) { showFeedback(imageMode ? 'Adicione imagens para criar o PDF.' : 'Abra um PDF para converter.', 'info'); return; }
+    const job = beginOperation(), body = new FormData();
+    selectedFiles.forEach(file => body.append('arquivo', file));
+    const value = id => document.getElementById(id).value;
+    const fields = imageMode ? { papel: value('conversion-paper'), orientacao: value('conversion-orientation'), margem: value('conversion-margin') }
+      : { formato: conversionSelect.value === 'pdf-txt' ? 'txt' : value('conversion-format'), paginas: value('conversion-pages'), dpi: value('conversion-dpi'), qualidade: value('conversion-quality') };
+    for (const [key, value] of Object.entries(fields)) body.append(key, value);
+    updatePrimaryAction(); conversionProgress.textContent = 'Preparando conversão…';
+    try {
+      const response = await window.localPdfRequest(`/api/conversao/${imageMode ? 'imagens-pdf' : 'exportar'}`, {
+        body, signal: job.controller.signal,
+        onProgress: ({ completed, total }) => { if (isCurrentJob(job)) conversionProgress.textContent = `Convertendo ${completed} de ${total}…`; },
+      });
+      if (!isCurrentJob(job)) return;
+      const blob = await response.blob();
+      if (!isCurrentJob(job)) return;
+      const filename = imageMode ? 'imagens.pdf' : fields.formato === 'txt' ? 'texto.txt' : 'paginas.zip';
+      downloadBlob(blob, filename);
+      conversionProgress.textContent = `Concluído: ${filename} (${formatBytes(blob.size)}).`;
+      if (imageMode) {
+        // A new document gets its own editing session; the converted PDF is immediately editable.
+        activeJob = null;
+        await handleFile(new File([blob], filename, { type: 'application/pdf' }));
+      }
+      showFeedback(`Conversão concluída. Arquivo ${filename} baixado.`, 'success');
+    } catch (error) {
+      if (isCurrentJob(job) && error.name !== 'AbortError') { conversionProgress.textContent = ''; showFeedback(error.message, 'error'); }
+    } finally {
+      if (activeJob === job) { activeJob = null; updatePrimaryAction(); }
+      if (!activeJob) updateHistory();
+    }
+  }
+
   const selectSubPaginas = document.getElementById("select-sub-paginas");
   const boxPaginasGraus = document.getElementById("box-paginas-graus");
   const boxPaginasLista = document.getElementById("box-paginas-lista");
@@ -478,8 +787,10 @@ const initializePerfectDF = () => {
     selectSubPaginas.addEventListener("change", () => {
       const v = selectSubPaginas.value;
       boxPaginasGraus?.classList.toggle("hidden", v !== "girar");
-      boxPaginasLista?.classList.toggle("hidden", v === "reordenar");
+      boxPaginasLista?.classList.toggle("hidden", ["reordenar", "dividir"].includes(v));
+      for (const action of ["dividir", "recortar", "redimensionar"]) document.getElementById(`box-paginas-${action}`).classList.toggle("hidden", v !== action);
       boxPaginasOrdem?.classList.toggle("hidden", v !== "reordenar");
+      if (v === "reordenar") renderOrganizer();
     });
   }
 
@@ -505,6 +816,7 @@ const initializePerfectDF = () => {
   if (selectSubForm) {
     selectSubForm.addEventListener("change", () => {
       const v = selectSubForm.value;
+      document.getElementById('field-create-options').classList.toggle('hidden', v !== 'criar');
       boxFormPreencher?.classList.toggle("hidden", v !== "preencher");
     });
   }
@@ -517,24 +829,36 @@ const initializePerfectDF = () => {
       const v = selectSubTexto.value;
       document.getElementById("box-texto-editar").classList.toggle("hidden", v !== "editar-texto");
       boxTextoAdd?.classList.toggle("hidden", v !== "adicionar-texto");
+      document.getElementById("box-imagem-adicionar").classList.toggle("hidden", v !== "adicionar-imagem");
       boxTextoMeta?.classList.toggle("hidden", v !== "editar-metadados");
     });
   }
 
   const selectSubSeg = document.getElementById("select-sub-seguranca");
+  document.getElementById('compression-images').addEventListener('change', event => {
+    document.getElementById('compression-image-options').classList.toggle('hidden', !event.target.checked);
+  });
   const boxSegComprimir = document.getElementById("box-seg-comprimir");
   const boxSegSenha = document.getElementById("box-seg-senha");
   if (selectSubSeg) {
     selectSubSeg.addEventListener("change", () => {
       const v = selectSubSeg.value;
+      document.getElementById('redact-options').classList.toggle('hidden', v !== 'remover-conteudo');
       boxSegComprimir?.classList.toggle("hidden", v !== "comprimir");
-      boxSegSenha?.classList.toggle("hidden", v === "comprimir");
+      boxSegSenha?.classList.toggle("hidden", v === "comprimir" || v === "remover-conteudo");
     });
   }
 
   const toolCopy = {
+    comparar: ['Comparar PDFs', 'Compare a versão atual com outro PDF e revise texto e aparência.'],
+    lote: ['Processar em lote', 'Execute uma sequência de tarefas em vários PDFs e baixe um ZIP com o relatório.'],
+    criar: ['Criar campos', 'Posicione campos de texto, caixas de seleção e listas suspensas.'],
+    'remover-conteudo': ['Remover conteúdo definitivamente', 'Marque áreas ou busque termos para gerar uma cópia reconstruída do PDF.'],
     assinatura: ['Adicionar assinatura', 'Desenhe, posicione e ajuste a assinatura antes de gerar a prévia.'],
     girar: ['Girar páginas', 'Mude a orientação de todas as páginas ou só das que escolher.'],
+    dividir: ['Dividir PDF', 'Separe páginas em arquivos e revise cada parte antes de baixar.'],
+    recortar: ['Recortar páginas', 'Defina a área visível das páginas com o mouse, toque ou porcentagens.'],
+    redimensionar: ['Redimensionar páginas', 'Ajuste o conteúdo ao papel de destino mantendo a proporção.'],
     extrair: ['Extrair páginas', 'Crie um novo PDF apenas com as páginas que você precisa.'],
     excluir: ['Excluir páginas', 'Escolha as páginas que quer remover. O original fica preservado.'],
     reordenar: ['Reordenar páginas', 'Escreva a sequência desejada. Por exemplo: 3, 1, 2.'],
@@ -547,11 +871,20 @@ const initializePerfectDF = () => {
     achatar: ['Fixar preenchimento', 'Torne os campos parte do documento. Eles deixam de ser editáveis.'],
     'extrair-texto': ['Extrair texto', 'Copie o texto do documento. Páginas digitalizadas podem não conter texto selecionável.'],
     'editar-texto': ['Editar texto existente', 'Selecione uma linha e substitua o conteúdo. Apenas texto visível; digitalizações com OCR não são aceitas.'],
-    'adicionar-texto': ['Adicionar texto', 'Insira um texto no alto da página escolhida.'],
+    'adicionar-texto': ['Adicionar texto', 'Digite, arraste e redimensione texto editável sobre a página.'],
+    'adicionar-imagem': ['Adicionar imagem', 'Posicione PNG ou JPG com tamanho e proporção ajustáveis.'],
     'editar-metadados': ['Título e autor', 'Atualize as informações que acompanham o arquivo.'],
-    comprimir: ['Comprimir PDF', 'Otimize a estrutura do PDF sem alterar a aparência das páginas.'],
+    comprimir: ['Comprimir PDF', 'Otimize a estrutura e, opcionalmente, reduza imagens. Compare a qualidade na prévia antes de aplicar.'],
     proteger: ['Adicionar senha', 'Defina uma senha para abrir o documento. Guarde-a em um lugar seguro.'],
     'remover-senha': ['Remover senha', 'Informe a senha atual para salvar uma cópia sem proteção.'],
+    'pdf-docx': ['PDF para Word (DOCX)', 'Exporte texto editável e imagens ou priorize a aparência das páginas.'],
+    'office-pdf': ['Office para PDF', 'Converta DOCX, XLSX ou PPTX no seu dispositivo e revise o resultado.'],
+    ocr: ['Reconhecer texto (OCR)', 'Torne digitalizações pesquisáveis ou exporte o texto reconhecido.'],
+    'extrair-imagens': ['Extrair imagens incorporadas', 'Recupere imagens em sua resolução nativa, sem renderizar a página.'],
+    tabelas: ['Extrair tabelas', 'Detecte colunas, revise os valores e exporte CSV ou XLSX.'],
+    'pdf-imagens': ['PDF para imagens', 'Exporte páginas como PNG ou JPG em um arquivo ZIP.'],
+    'imagens-pdf': ['Imagens para PDF', 'Organize suas imagens e crie um PDF com uma imagem por página.'],
+    'pdf-txt': ['PDF para TXT', 'Baixe o texto selecionável do PDF em um arquivo de texto.'],
     juntar: ['Juntar PDFs', 'Adicione os arquivos e organize a ordem antes de juntar.'],
   };
   const operationSelectors = new Map();
@@ -585,6 +918,8 @@ const initializePerfectDF = () => {
     if (operation === 'editar-texto') loadEditableText();
     syncTextTargets();
     signatureEditor.sync();
+    contentEditor?.sync();
+    reviewTools?.sync();
   }
 
   for (const btn of tabBtns) {
@@ -650,6 +985,7 @@ const initializePerfectDF = () => {
           control.type = 'checkbox'; control.checked = field.valor !== 'Off';
           values[field.nome] = control.checked; row.classList.add('form-checkbox');
         } else {
+          if (field.opcoes?.length && !field.valor) { const option = document.createElement('option'); option.value = ''; option.textContent = 'Escolha uma opção'; control.append(option); }
           if (field.opcoes?.length) for (const value of field.opcoes) {
             const option = document.createElement('option'); option.value = value; option.textContent = value; control.append(option);
           }
@@ -846,6 +1182,8 @@ const initializePerfectDF = () => {
       if (generation !== viewerGeneration || doc !== currentPdfDoc) return;
       if (inputPageNum) inputPageNum.value = num;
       signatureEditor.viewport(viewport, num, doc.numPages);
+      reviewTools?.viewport(viewport, page.getViewport({ scale: 1 }), num, doc.numPages);
+      contentEditor?.viewport(viewport, page.getViewport({ scale: 1 }), num, doc.numPages);
       if (isEditingText()) loadEditableText();
     } catch (error) {
       if (generation === viewerGeneration && error.name !== 'RenderingCancelledException') console.error('Erro na renderização da página:', error);
@@ -860,18 +1198,25 @@ const initializePerfectDF = () => {
     }
   }
 
-  async function handleFile(file) {
+  async function handleFile(file, preserveHistory = false) {
     if (!file) return;
     if (!file.name.toLowerCase().endsWith(".pdf")) {
       showFeedback("Por favor, selecione apenas arquivos com extensão .pdf", "error");
       return;
     }
 
+    invalidateTables();
+    clearOfficeResult();
+    if (!preserveHistory) { sessionOriginal = file; undoFiles = []; redoFiles = []; }
+    pageOrganizer?.reset();
     discardPreview(false);
     documentGeneration++; viewSelection++; disposeViewer();
     currentFile = file;
+    sourcePageCount = 0;
     resetTextEditor();
     signatureEditor.reset();
+    contentEditor?.reset();
+    reviewTools?.reset();
     loadedFormFile = null;
     formEditorReady = false;
     originalFile = file;
@@ -902,8 +1247,10 @@ const initializePerfectDF = () => {
 
       if (res.ok) {
         const data = await res.json();
+        if (isValid()) { sourcePageCount = data.total_paginas; pageTools?.sync(); updatePrimaryAction(); }
         if (currentFile !== file) return;
         if (selectSubForm?.value === "preencher") loadFormEditor();
+        if (selectSubPaginas.value === "reordenar") renderOrganizer();
         if (fileMeta) {
           fileMeta.textContent = `Tamanho: ${formatBytes(data.tamanho)} | Páginas: ${data.total_paginas}`;
         }
@@ -919,10 +1266,16 @@ const initializePerfectDF = () => {
   }
 
   function resetFile() {
+    invalidateTables();
+    clearOfficeResult();
+    sessionOriginal = null; undoFiles = []; redoFiles = []; pageOrganizer?.reset();
+    document.getElementById("page-organizer").replaceChildren();
     documentGeneration++; viewSelection++; disposeViewer();
     currentFile = null;
     resetTextEditor();
     signatureEditor.reset();
+    contentEditor?.reset();
+    reviewTools?.reset();
     originalFile = null;
     currentPdfDoc = null;
     document.getElementById('footer-operation').textContent = 'Aguardando';
@@ -931,7 +1284,7 @@ const initializePerfectDF = () => {
     updatePreviewControls();
     if (fileInput) fileInput.value = "";
     if (fileInfoCard) fileInfoCard.classList.add("hidden");
-    if (actionsPanel) actionsPanel.classList.toggle("hidden", activeTabId !== "tab-juntar");
+    if (actionsPanel) actionsPanel.classList.toggle("hidden", activeTabId !== "tab-juntar" && activeTabId !== "tab-conversao" && activeTabId !== "tab-revisao");
     if (viewerSection) viewerSection.classList.add("hidden");
     clearFeedback();
     hideTextResult();
@@ -960,7 +1313,8 @@ const initializePerfectDF = () => {
         if (activeTabId === "tab-juntar") {
           addJoinFiles(files);
         } else {
-          handleFile(files[0]);
+          if (activeTabId === 'tab-conversao' && conversionSelect.value === 'office-pdf') handleOfficeFile(files[0]);
+          else handleFile(files[0]);
         }
       }
     });
@@ -1075,12 +1429,17 @@ const initializePerfectDF = () => {
     await loadPdfInViewer(processedBuffer, () => isCurrentJob(job));
     if (!isCurrentJob(job)) return;
 
-    if (job.tab === "tab-juntar") {
+    if (job.tab === "tab-juntar" || job.tool === "tab-seguranca:remover-senha") {
+      sessionOriginal = new File([blob], downloadName, { type: "application/pdf" });
+      undoFiles = []; redoFiles = [];
       discardPreview(false);
       currentFile = new File([blob], downloadName, { type: blob.type || "application/pdf" });
       originalFile = currentFile;
+      sourcePageCount = currentPdfDoc?.numPages || 0;
       resetTextEditor();
       signatureEditor.reset();
+    contentEditor?.reset();
+    reviewTools?.reset();
       currentViewMode = "original";
       if (fileInfoCard) fileInfoCard.classList.remove("hidden");
       if (fileName) fileName.textContent = downloadName;
@@ -1100,6 +1459,8 @@ const initializePerfectDF = () => {
 
   if (btnExecutar) {
     btnExecutar.addEventListener("click", async () => {
+      if (reviewTools?.state()) { await reviewTools.execute(); return; }
+      if (activeTabId === "tab-conversao" || activeTabId === "tab-revisao") { await executeConversion(); return; }
       if (activeTabId === "tab-juntar") {
         const files = [...joinFiles];
         if (files.length < 2) {
@@ -1147,6 +1508,18 @@ const initializePerfectDF = () => {
         return;
       }
 
+      let placement = null;
+      if (contentEditor?.state()) { try { placement = contentEditor.data(); } catch (error) { showFeedback(error.message, 'error'); return; } }
+      let organization = null;
+      if (getActiveOperationKey() === 'tab-paginas:reordenar') {
+        try { organization = pageOrganizer.payload(); } catch (error) { showFeedback(error.message, 'error'); return; }
+      }
+      let pageFields = null;
+      try {
+        if (getActiveOperationKey() === 'tab-paginas:dividir') pageFields = pageTools.data();
+        if (getActiveOperationKey() === 'tab-paginas:recortar') pageFields = { area: JSON.stringify(reviewTools.cropData().rect) };
+        if (getActiveOperationKey() === 'tab-paginas:redimensionar') pageFields = pageTools.resizeData();
+      } catch (error) { showFeedback(error.message, 'error'); return; }
       const job = beginOperation();
       const previewMode = isPreviewOperation();
       const operationKey = getActiveOperationKey();
@@ -1171,7 +1544,11 @@ const initializePerfectDF = () => {
 
       if (activeTabId === "tab-paginas") {
         const acao = selectSubPaginas?.value;
-        if (acao === "girar") {
+        if (["dividir", "recortar", "redimensionar"].includes(acao)) {
+          url = `/api/paginas/${acao}`;
+          formData.append('paginas', document.getElementById('input-paginas-lista').value);
+          for (const [key, value] of Object.entries(pageFields)) formData.append(key, value);
+        } else if (acao === "girar") {
           url = "/api/paginas/girar";
           formData.append("graus", document.getElementById("input-paginas-graus")?.value || "90");
           formData.append("paginas", document.getElementById("input-paginas-lista")?.value || "");
@@ -1182,8 +1559,9 @@ const initializePerfectDF = () => {
           url = "/api/paginas/excluir";
           formData.append("paginas", document.getElementById("input-paginas-lista")?.value || "");
         } else if (acao === "reordenar") {
-          url = "/api/paginas/reordenar";
-          formData.append("ordem", document.getElementById("input-paginas-ordem")?.value || "");
+          url = "/api/paginas/organizar";
+          formData.append('organizacao', JSON.stringify(organization.organization));
+          for (const extra of organization.files.slice(1)) formData.append('adicional', extra);
         }
       } else if (activeTabId === "tab-anotacoes") {
         const acao = selectSubAnotacoes?.value;
@@ -1226,11 +1604,10 @@ const initializePerfectDF = () => {
         } else if (acao === "extrair-texto") {
           url = "/api/texto/extrair";
           isJsonResult = true;
-        } else if (acao === "adicionar-texto") {
-          url = "/api/texto/adicionar";
-          formData.append("texto", document.getElementById("input-add-texto-conteudo")?.value || "");
-          formData.append("pagina", document.getElementById("input-add-texto-pagina")?.value || "1");
-          formData.append("cor", document.getElementById("select-add-texto-cor")?.value || "preto");
+        } else if (acao === "adicionar-texto" || acao === "adicionar-imagem") {
+          url = "/api/conteudo/inserir";
+          formData.append('elemento', JSON.stringify(placement.element));
+          if (placement.image) formData.append('imagem', placement.image);
         } else if (acao === "editar-metadados") {
           url = "/api/metadados/editar";
           formData.append("titulo", document.getElementById("input-meta-titulo")?.value || "");
@@ -1241,6 +1618,9 @@ const initializePerfectDF = () => {
         if (acao === "comprimir") {
           url = "/api/compressao/comprimir";
           formData.append("nivel", document.getElementById("select-seg-nivel")?.value || "medio");
+          formData.append("imagens", String(document.getElementById('compression-images').checked));
+          formData.append("qualidade", document.getElementById('compression-quality').value);
+          formData.append("resolucao", document.getElementById('compression-resolution').value);
         } else if (acao === "proteger") {
           url = "/api/seguranca/proteger";
           formData.append("senha_usuario", document.getElementById("input-seg-senha")?.value || "");
@@ -1254,6 +1634,7 @@ const initializePerfectDF = () => {
         const response = await window.localPdfRequest(url, {
           method: "POST",
           body: formData, signal: job.controller.signal,
+          onProgress: progress => { if (isCurrentJob(job) && Number.isFinite(progress.completed) && Number.isFinite(progress.total)) showFeedback(`${progress.stage || 'Processando'}: ${progress.completed}/${progress.total}`, 'info'); },
         });
         if (!isCurrentJob(job)) return;
 
@@ -1287,8 +1668,9 @@ const initializePerfectDF = () => {
           currentViewMode = "preview";
           updatePreviewControls();
           if (activeTabId === "tab-seguranca" && selectSubSeg?.value === "comprimir") {
-            if (compressionSizeDetail && originalFile) {
-              compressionSizeDetail.textContent = `${formatBytes(originalFile.size)} antes · ${formatBytes(blob.size)} depois`;
+            if (compressionSizeDetail && job.source) {
+              const saved = Math.max(0, job.source.size - blob.size);
+              compressionSizeDetail.textContent = `${formatBytes(job.source.size)} antes · ${formatBytes(blob.size)} depois · ${saved ? `${(100 * saved / job.source.size).toFixed(1)}% menor` : 'sem redução; arquivo mantido'}`;
             }
             compressionSizeStatus?.classList.remove("hidden");
           } else {
@@ -1317,6 +1699,36 @@ const initializePerfectDF = () => {
       }
     });
   }
+  pageOrganizer = window.createPageOrganizer({ file: () => currentFile, active: () => getActiveOperationKey() === 'tab-paginas:reordenar', busy: () => Boolean(activeJob), changed: target => handleToolFieldChange({ target }), feedback: showFeedback });
+  reviewTools = window.createReviewTools({
+    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', pageNumber: () => currentPageNum,
+    busy: () => Boolean(activeJob), start: beginOperation, valid: isCurrentJob, cancel: cancelOperation,
+    finish: job => { if (activeJob === job) activeJob = null; updatePrimaryAction(); updatePreviewControls(); },
+    refresh: updatePrimaryAction, feedback: showFeedback, download: downloadBlob, showOriginal: showOriginalDocument,
+    changed: target => handleToolFieldChange({ target }),
+    goPage: async number => { if (!currentPdfDoc || number > currentPdfDoc.numPages) return; while (isRendering) await new Promise(resolve => setTimeout(resolve, 16)); currentPageNum = number; await renderPage(number); },
+    preview: async (job, response, filename) => {
+      if (!isCurrentJob(job)) return;
+      const blob = await response.blob(); if (!isCurrentJob(job)) return;
+      const loaded = await loadPdfInViewer(await blob.arrayBuffer(), () => isCurrentJob(job));
+      if (!isCurrentJob(job)) return;
+      if (!loaded) throw new Error('Não foi possível abrir a prévia.');
+      previewBlob = blob; previewDownloadName = filename; previewSource = job.source;
+      previewRevision = job.revision; previewToolKey = job.tool; previewIsStale = job.revision !== editRevision;
+      currentViewMode = 'preview'; updatePreviewControls();
+    },
+  });
+  contentEditor = window.createContentEditor({
+    key: getActiveOperationKey, file: () => currentFile, original: () => currentViewMode === 'original', busy: () => Boolean(activeJob),
+    ready: updatePrimaryAction, feedback: showFeedback, changed: target => handleToolFieldChange({ target }), showOriginal: showOriginalDocument,
+    goPage: async number => { if (!currentPdfDoc || number > currentPdfDoc.numPages) return; while (isRendering) await new Promise(resolve => setTimeout(resolve, 16)); currentPageNum = number; await renderPage(number); },
+  });
+  pageTools = window.createPageTools({
+    file: () => currentFile, total: () => sourcePageCount, key: getActiveOperationKey, busy: () => Boolean(activeJob),
+    start: beginOperation, valid: isCurrentJob, refresh: updatePrimaryAction, download: downloadBlob, feedback: showFeedback,
+    finish: job => { if (activeJob === job) activeJob = null; updatePrimaryAction(); updatePreviewControls(); },
+  });
+  reviewTools.sync(); updatePrimaryAction();
 };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializePerfectDF, { once: true });
 else initializePerfectDF();

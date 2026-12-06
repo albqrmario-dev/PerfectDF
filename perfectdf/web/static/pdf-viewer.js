@@ -1,3 +1,14 @@
+import { createPageTools } from './page-tools.js';
+window.createPageTools = createPageTools;
+import { createContentEditor } from './content-editor.js';
+window.createContentEditor = createContentEditor;
+import { createPageOrganizer } from './page-organizer.js';
+window.createPageOrganizer = createPageOrganizer;
+import { createReviewTools } from './review-tools.js';
+window.createReviewTools = createReviewTools;
+import { officeSupported, officeToPDF } from './office-client.js';
+window.officeSupported = officeSupported;
+window.officeToPDF = officeToPDF;
 import * as pdfjsLib from './vendor/pdfjs/pdf.min.mjs';
 import { createSignatureEditor } from './signature-editor.js';
 window.createSignatureEditor = createSignatureEditor;

@@ -40,6 +40,9 @@
               <option value="extrair">Extrair Páginas</option>
               <option value="excluir">Excluir Páginas</option>
               <option value="reordenar">Reordenar Páginas</option>
+              <option value="dividir">Dividir PDF</option>
+              <option value="recortar">Recortar páginas</option>
+              <option value="redimensionar">Redimensionar páginas</option>
             </select>
           </div>
 
@@ -58,8 +61,43 @@
             <small id="page-range-hint" class="field-hint">Deixe vazio para girar todas. Para selecionar, use 1, 3–5.</small>
           </div>
 
+          <div id="box-paginas-dividir" class="hidden">
+            <div class="form-row"><label for="split-mode">Como dividir</label><select id="split-mode" class="input-control"><option value="tamanho">Grupos de tamanho fixo</option><option value="paginas">Um arquivo por página</option><option value="intervalos">Intervalos personalizados</option></select></div>
+            <div id="split-size-options" class="form-row"><label for="split-size">Páginas por arquivo</label><input id="split-size" class="input-control" type="number" min="1" value="1"></div>
+            <div id="split-range-options" class="form-row hidden"><label for="split-ranges">Grupos de páginas</label><textarea id="split-ranges" class="input-control" rows="3" placeholder="1-3; 4,6; 5"></textarea><small class="field-hint">Separe arquivos com ponto e vírgula ou nova linha. Vírgulas definem as páginas e a ordem dentro de cada arquivo. Páginas podem aparecer em arquivos diferentes.</small></div>
+            <p id="split-summary" class="field-hint" role="status"></p>
+            <div class="form-row"><label for="split-part">Parte para revisar</label><select id="split-part" class="input-control"></select></div>
+            <button id="split-download" class="btn" type="button" disabled>Baixar todas as partes em ZIP</button>
+            <p class="field-hint">Gerar prévia mostra a parte selecionada. Baixar PDF e Aplicar e continuar usam somente essa parte. O ZIP contém todas as partes e um índice das páginas originais. Limites: entrada de 100 MB e 1000 páginas; até 200 partes, 2000 páginas de saída e 256 MB no conjunto.</p>
+          </div>
+          <div id="box-paginas-recortar" class="hidden">
+            <div id="crop-geometry" class="region-geometry"></div><button id="crop-draw" class="btn" type="button">Desenhar recorte na página</button>
+            <p class="field-hint">Escolha a área na página de referência ou ajuste as porcentagens. O mesmo recorte proporcional será aplicado às páginas selecionadas acima; vazio seleciona todas. O recorte só oculta a área externa: seu conteúdo permanece no PDF. Para apagar dados, use Remover conteúdo definitivamente.</p>
+          </div>
+          <div id="box-paginas-redimensionar" class="hidden">
+            <div class="form-row"><label for="resize-paper">Papel de destino</label><select id="resize-paper" class="input-control"><option value="a4">A4 — 210 × 297 mm</option><option value="a3">A3 — 297 × 420 mm</option><option value="carta">Carta — 215,9 × 279,4 mm</option><option value="oficio">Ofício — 215,9 × 355,6 mm</option><option value="personalizado">Personalizado</option></select></div>
+            <div id="resize-custom-options" class="region-geometry hidden"><div class="form-row"><label for="resize-width">Largura base (mm)</label><input id="resize-width" class="input-control" type="number" min="12.7" max="5080" step="0.1" value="210"></div><div class="form-row"><label for="resize-height">Altura base (mm)</label><input id="resize-height" class="input-control" type="number" min="12.7" max="5080" step="0.1" value="297"></div></div>
+            <div class="form-row"><label for="resize-orientation">Orientação</label><select id="resize-orientation" class="input-control"><option value="retrato">Retrato (medidas base)</option><option value="paisagem">Paisagem (trocar largura e altura)</option></select></div>
+            <div class="form-row"><label for="resize-margin">Margem mínima (mm)</label><input id="resize-margin" class="input-control" type="number" min="0" step="0.1" value="0"></div>
+            <p class="field-hint">O conteúdo visível se ajusta proporcionalmente e fica centralizado, com bordas extras quando necessário. Textos e formulários continuam editáveis. Aplique às páginas selecionadas acima; vazio seleciona todas.</p>
+          </div>
+
           <div id="box-paginas-ordem" class="form-row hidden">
-            <label for="input-paginas-ordem">Ordem das páginas</label>
+            <label for="input-paginas-ordem">Ordem pelos números das miniaturas</label>
+            <p class="field-hint">Marque as páginas para agir em conjunto. Arraste uma página selecionada para mover o grupo. Também há botões e uma sequência numérica para usar pelo teclado.</p>            <div class="organizer-selection" aria-label="Ações da seleção">
+              <p id="organizer-status" class="field-hint" role="status"></p>
+              <div class="organizer-buttons"><button id="organizer-select-all" class="btn" type="button">Selecionar todas</button><button id="organizer-clear-selection" class="btn" type="button">Limpar seleção</button></div>
+              <div class="organizer-buttons"><button id="organizer-move-up" class="btn" type="button">Mover seleção antes</button><button id="organizer-move-down" class="btn" type="button">Mover seleção depois</button><button id="organizer-rotate" class="btn" type="button">Girar seleção 90°</button><button id="organizer-duplicate" class="btn" type="button">Duplicar seleção</button><button id="organizer-delete" class="btn" type="button">Excluir seleção</button><button id="organizer-extract" class="btn" type="button">Manter só a seleção</button></div>
+            </div>
+            <div id="page-organizer" class="page-organizer" aria-label="Organizador de páginas"></div>
+            <div class="organizer-insertion">
+              <div class="form-row"><label for="organizer-insert-position">Inserir depois da posição</label><input id="organizer-insert-position" class="input-control" type="number" min="0" value="0"><small class="field-hint">0 insere no início; o número total de páginas insere no fim.</small></div>
+              <div class="form-row"><label for="organizer-blank-size">Tamanho da página em branco</label><select id="organizer-blank-size" class="input-control"><option value="same">Igual à página vizinha</option><option value="a4">A4 retrato</option><option value="letter">Carta retrato</option></select></div><button id="organizer-add-blank" class="btn" type="button">Inserir página em branco</button>
+              <div class="form-row"><label for="organizer-import-pages">Páginas do PDF a inserir</label><input id="organizer-import-pages" class="input-control" placeholder="Todas as páginas"><small class="field-hint">Use 3, 1-2 para escolher a ordem das páginas do arquivo adicional.</small></div>
+              <div class="form-row"><label for="organizer-insert-pdf">Inserir páginas de outro PDF</label><input id="organizer-insert-pdf" class="input-control" type="file" accept="application/pdf,.pdf"></div>
+              <p class="field-hint">Até 1000 páginas no resultado, 20 PDFs adicionais e 200 MB de arquivos. Ao inserir outro PDF, os campos de formulário recebem prefixos por arquivo. Cópias de páginas recebem campos independentes com sufixo “_copia”.</p>
+            </div>
+
             <input type="text" id="input-paginas-ordem" class="input-control" placeholder="3, 1, 2">
           </div>
         </div>
@@ -145,8 +183,16 @@
             <select id="select-sub-formularios" class="input-control">
               <option value="listar">Ver campos do formulário</option>
               <option value="preencher">Preencher formulário</option>
-              <option value="achatar">Tornar campos permanentes</option>
+              <option value="criar">Criar campos</option><option value="achatar">Tornar campos permanentes</option>
             </select>
+          </div>
+
+          <div id="field-create-options" class="hidden">
+            <div class="form-row"><label for="field-name">Nome único do campo</label><input id="field-name" class="input-control" maxlength="100" placeholder="nome_completo"></div>
+            <div class="form-row"><label for="field-type">Tipo de campo</label><select id="field-type" class="input-control"><option value="texto">Texto</option><option value="checkbox">Caixa de seleção</option><option value="lista">Lista suspensa</option></select></div>
+            <div id="field-choice-options" class="form-row hidden"><label for="field-choices">Opções da lista, uma por linha</label><textarea id="field-choices" class="input-control" rows="3"></textarea></div><label class="field-hint"><input id="field-required" type="checkbox"> Campo obrigatório no PDF</label>
+            <div id="field-geometry" class="region-geometry"></div><button id="field-draw" class="btn" type="button">Desenhar campo no documento</button><button id="field-add" class="btn" type="button">Adicionar campo ao formulário</button><div id="field-list"></div>
+            <p class="field-hint">Adicione até 100 campos, gere a prévia e use Aplicar e continuar. Depois escolha Preencher formulário. Campos novos começam vazios; nomes existentes são preservados e nomes repetidos são recusados.</p>
           </div>
 
           <div id="box-form-preencher" class="form-row hidden">
@@ -161,7 +207,7 @@
             <select id="select-sub-texto" class="input-control">
               <option value="editar-texto">Editar texto existente</option>
               <option value="extrair-texto">Extrair Texto</option>
-              <option value="adicionar-texto">Adicionar Texto na Página</option>
+              <option value="adicionar-texto">Adicionar Texto na Página</option><option value="adicionar-imagem">Adicionar imagem</option>
               <option value="editar-metadados">Editar Metadados</option>
             </select>
           </div>
@@ -178,7 +224,7 @@
           <div id="box-texto-adicionar" class="sub-form-group hidden">
             <div class="form-row">
               <label for="input-add-texto-conteudo">Texto</label>
-              <input type="text" id="input-add-texto-conteudo" class="input-control" placeholder="Texto aqui...">
+              <textarea id="input-add-texto-conteudo" class="input-control" rows="3" maxlength="2000" placeholder="Texto aqui..."></textarea>
             </div>
             <div class="form-row">
               <label for="input-add-texto-pagina">Página</label>
@@ -192,6 +238,22 @@
                 <option value="vermelho">Vermelho</option>
               </select>
             </div>
+            <div class="form-row"><label for="add-text-font">Fonte</label><select id="add-text-font" class="input-control"><option value="Helvetica">Helvetica</option><option value="Helvetica-Bold">Helvetica em negrito</option><option value="Times-Roman">Times</option><option value="Times-Bold">Times em negrito</option><option value="Courier">Courier</option></select></div>
+            <div class="form-row"><label for="add-text-size">Tamanho da fonte (pontos)</label><input id="add-text-size" type="number" min="8" max="96" step="0.5" value="12" class="input-control"></div>
+            <div id="add-text-geometry" class="placement-geometry"></div><div id="add-text-align" class="placement-align" aria-label="Alinhamento do texto"></div>
+            <p id="add-text-status" class="field-hint" role="status">Digite um texto para posicionar no PDF.</p><button id="add-text-remove" class="btn" type="button" disabled>Remover texto posicionado</button>
+            <p class="field-hint">Arraste a caixa e use o canto para redimensionar o texto. A largura controla a quebra de linhas; a altura é calculada pelo motor. Setas movem, Shift aumenta o passo, +/− redimensiona e Delete remove. O texto exportado permanece selecionável. Após aplicar, insira o próximo elemento.</p>
+          </div>
+
+          <div id="box-imagem-adicionar" class="sub-form-group hidden">
+            <div class="form-row"><label for="input-add-imagem-arquivo">Imagem PNG ou JPG</label><input id="input-add-imagem-arquivo" type="file" class="input-control" accept="image/png,image/jpeg,.png,.jpg,.jpeg"></div>
+            <div class="form-row"><label for="input-add-imagem-pagina">Página da imagem</label><input id="input-add-imagem-pagina" type="number" class="input-control" min="1" step="1" value="1"></div>
+            <label class="field-hint"><input id="add-image-lock" type="checkbox" checked> Preservar proporção da imagem</label>
+            <div id="add-image-geometry" class="placement-geometry"></div>
+            <div id="add-image-align" class="placement-align" aria-label="Alinhamento da imagem"></div>
+            <p id="add-image-status" class="field-hint" role="status">Escolha uma imagem para posicionar no PDF.</p>
+            <button id="add-image-remove" class="btn" type="button" disabled>Remover imagem posicionada</button>
+            <p class="field-hint">Arraste a imagem e use o canto para redimensionar. Com o elemento focado, use as setas para mover, Shift para passos maiores, +/− para redimensionar e Delete para remover. PNG mantém a transparência. Até 50 MB de entrada e 40 megapixels; imagens são normalizadas localmente para corresponder à prévia.</p>
           </div>
 
           <div id="box-texto-metadados" class="sub-form-group hidden">
@@ -212,8 +274,15 @@
             <select id="select-sub-seguranca" class="input-control">
               <option value="comprimir">Comprimir PDF</option>
               <option value="proteger">Adicionar senha</option>
-              <option value="remover-senha">Remover senha</option>
+              <option value="remover-senha">Remover senha</option><option value="remover-conteudo">Remover conteúdo definitivamente</option>
             </select>
+          </div>
+
+          <div id="redact-options" class="hidden">
+            <div class="form-row"><label for="redact-mode">Como escolher o conteúdo</label><select id="redact-mode" class="input-control"><option value="areas">Áreas da página</option><option value="termos">Buscar termos</option></select></div>
+            <div id="redact-area-options"><div id="redact-geometry" class="region-geometry"></div><button id="redact-draw" class="btn" type="button">Desenhar área no documento</button><button id="redact-add" class="btn" type="button">Adicionar área à remoção</button><div id="redact-list"></div></div>
+            <div id="redact-term-options" class="hidden"><div class="form-row"><label for="redact-terms">Termos para remover, um por linha</label><textarea id="redact-terms" class="input-control" rows="3"></textarea></div><div class="form-row"><label for="redact-pages">Páginas para buscar os termos</label><input id="redact-pages" class="input-control" placeholder="Todas as páginas"></div><p class="field-hint">A busca usa o texto do PDF e pode encontrar variações de maiúsculas/minúsculas. Em digitalizações, marque áreas ou aplique OCR antes.</p></div>
+            <p class="field-hint">A cópia final é reconstruída a 200 DPI com texto pesquisável. Elimina o conteúdo das áreas escolhidas, metadados, anexos, comentários e campos interativos; os valores visíveis dos formulários são fixados antes da remoção. Todas as páginas viram imagens, e a edição de texto e de vetores é perdida. Até 100 páginas e 200 MB de imagens. Confira o resultado antes de baixar ou aplicar.</p>
           </div>
 
           <div id="box-seg-comprimir" class="form-row">
@@ -223,6 +292,15 @@
               <option value="medio" selected>Médio (Recomendado)</option>
               <option value="alto">Alto (otimizar fontes)</option>
             </select>
+            <label class="checkbox-label"><input id="compression-images" type="checkbox"> Também reduzir imagens (com perda de qualidade)</label>
+            <div id="compression-image-options" class="hidden">
+              <label for="compression-quality">Qualidade JPEG (20–95)</label>
+              <input id="compression-quality" class="input-control" type="number" min="20" max="95" value="75">
+              <label for="compression-resolution">Maior lado de cada imagem</label>
+              <select id="compression-resolution" class="input-control"><option value="0">Manter resolução</option><option value="2400">Até 2400 pixels</option><option value="1600">Até 1600 pixels</option><option value="1200">Até 1200 pixels</option></select>
+              <p class="field-hint">Reduz imagens RGB e cinza opacas de 8 bits. Transparências, máscaras, cores especiais e imagens maiores que 40 megapixels são preservadas. Até 120 megapixels processados por operação. Textos, vetores e formulários permanecem editáveis.</p>
+            </div>
+            <p class="field-hint">Gere a prévia e alterne entre Original e Prévia para conferir a qualidade, inclusive com zoom. Ajustar as opções exige uma nova prévia. Se não houver redução de tamanho, o arquivo de entrada será mantido.</p>
           </div>
 
           <div id="box-seg-senha" class="form-row hidden">
@@ -240,8 +318,86 @@
           <div id="lista-arquivos-juntar" class="files-preview-list" aria-live="polite"></div>
         </div>
 
+        <div id="tab-conversao" class="tab-pane">
+          <div class="form-row"><label for="select-sub-conversao">Conversão</label><select id="select-sub-conversao" class="input-control"><option value="pdf-imagens">PDF para imagens</option><option value="imagens-pdf">Imagens para PDF</option><option value="pdf-txt">PDF para TXT</option><option value="ocr">Reconhecer texto (OCR)</option><option value="extrair-imagens">Extrair imagens incorporadas</option><option value="tabelas">Extrair tabelas</option><option value="pdf-docx">PDF para Word (DOCX)</option><option value="office-pdf">Office para PDF</option></select></div>
+          <div id="conversion-pdf-options">
+            <div class="form-row"><label for="conversion-pages">Páginas</label><input id="conversion-pages" class="input-control" placeholder="Todas as páginas"><small class="field-hint">Use 1, 3-5. A ordem indicada será mantida.</small></div>
+            <div id="conversion-render-options">
+              <div class="form-row"><label for="conversion-format">Formato das imagens</label><select id="conversion-format" class="input-control"><option value="png">PNG</option><option value="jpg">JPG</option></select></div>
+              <div class="form-row"><label for="conversion-dpi">Resolução (DPI)</label><input id="conversion-dpi" class="input-control" type="number" min="36" max="600" value="150"></div>
+              <div class="form-row"><label for="conversion-quality">Qualidade JPG (1–100)</label><input id="conversion-quality" class="input-control" type="number" min="1" max="100" value="85"><small class="field-hint">A qualidade se aplica apenas ao JPG. As imagens serão baixadas em um ZIP.</small></div>
+            </div>
+            <p id="conversion-text-hint" class="field-hint hidden">Exporta texto selecionável em UTF-8, com separadores de página. Para digitalizações, use Reconhecer texto (OCR) e aplique o PDF pesquisável antes de exportar.</p>
+          </div>
+          <div id="conversion-image-options" class="hidden">
+            <div class="form-row"><label for="conversion-images">Adicionar imagens PNG ou JPG</label><input id="conversion-images" class="input-control" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" multiple></div>
+            <div id="conversion-image-list" class="files-preview-list" aria-label="Ordem das imagens"></div>
+            <div class="form-row"><label for="conversion-paper">Tamanho da página</label><select id="conversion-paper" class="input-control"><option value="a4">A4</option><option value="carta">Carta</option><option value="imagem">Tamanho da imagem (1 pixel = 1 ponto)</option></select></div>
+            <div class="form-row"><label for="conversion-orientation">Orientação</label><select id="conversion-orientation" class="input-control"><option value="retrato">Retrato</option><option value="paisagem">Paisagem</option></select><small class="field-hint">Aplicada ao papel A4 ou Carta. A imagem inteira será ajustada proporcionalmente, sem recorte.</small></div>
+            <div class="form-row"><label for="conversion-margin">Margens (pontos)</label><input id="conversion-margin" class="input-control" type="number" min="0" max="100" value="20"></div>
+          </div>
+          <div id="docx-options" class="hidden">
+            <div class="form-row"><label for="docx-mode">Conteúdo do DOCX</label><select id="docx-mode" class="input-control"><option value="editavel">Texto editável e imagens</option><option value="visual">Páginas como imagens</option></select></div>
+            <label class="field-hint"><input id="docx-tables" type="checkbox" checked> Reconstruir tabelas por bordas e alinhamento</label>
+            <p class="field-hint">Preserva larguras de coluna, células vazias e mescladas quando a estrutura é reconhecida. Trechos sem estrutura clara permanecem como texto para evitar divisões artificiais.</p>
+            <p class="field-hint">O modo editável reconstrói linhas, fontes e imagens; tabelas simples podem ser recuperadas pela opção acima. Colunas, desenhos vetoriais e leiautes complexos podem mudar. Para digitalizações, aplique OCR primeiro. O modo Páginas como imagens prioriza a aparência e gera conteúdo sem texto editável.</p>
+          </div>
+          <div id="office-options" class="hidden">
+            <div class="form-row"><label for="office-file">Arquivo DOCX, XLSX ou PPTX</label><input id="office-file" class="input-control" type="file" accept=".docx,.xlsx,.pptx"><span id="office-file-name" class="field-hint">Nenhum arquivo Office escolhido.</span></div>
+            <p id="office-requirements" class="field-hint" role="status"></p>
+            <p class="field-hint">A primeira conversão carrega aproximadamente 80 MB do motor e recursos deste site. A conversão é local e pode usar cerca de 1 GB de memória; prefira um computador. O PDF usa as fontes disponíveis no motor e as configurações de impressão do documento. Revise a prévia, especialmente fontes, quebras, fórmulas e gráficos.</p>
+            <div id="office-result" class="hidden"><p class="field-hint">PDF convertido aberto no editor. Confira as páginas e baixe uma cópia ou escolha a próxima ferramenta.</p><button id="office-download" type="button" class="btn">Baixar PDF convertido</button></div>
+          </div>
+
+          <div id="ocr-options" class="hidden">
+            <div class="form-row"><label for="ocr-language">Idioma do documento</label><select id="ocr-language" class="input-control"><option value="por">Português</option><option value="eng">Inglês</option><option value="por+eng">Português e inglês</option></select></div>
+            <div class="form-row"><label for="ocr-format">Resultado do OCR</label><select id="ocr-format" class="input-control"><option value="pdf">PDF pesquisável</option><option value="txt">Texto (TXT)</option></select></div>
+            <div class="form-row"><label for="ocr-dpi">Resolução de reconhecimento (DPI)</label><input id="ocr-dpi" class="input-control" type="number" min="100" max="300" value="200"></div>
+            <label class="field-hint"><input id="ocr-force" type="checkbox"> Reconhecer também páginas que já contêm texto</label>
+            <p class="field-hint">O PDF pesquisável preserva as páginas e acrescenta texto invisível para busca e cópia. Por padrão, páginas com texto existente são preservadas. Revise o reconhecimento antes de aplicar. Arquivos dos idiomas são carregados deste site somente quando necessários.</p>
+          </div>
+          <p id="embedded-images-hint" class="field-hint hidden">Extrai as imagens incorporadas nas páginas selecionadas em PNG, na resolução nativa, em um ZIP. Imagens repetidas aparecem por ocorrência. Não exporta desenhos vetoriais, recortes ou a aparência completa da página.</p>
+          <div id="table-options" class="hidden">
+            <div class="form-row"><label for="table-area">Área da tabela (%)</label><input id="table-area" class="input-control" value="0,0,100,100"><small class="field-hint">Esquerda, topo, direita, base. Exemplo: 10,20,90,80. Mesma área nas páginas escolhidas.</small></div>
+            <div class="form-row"><label for="table-columns">Divisórias entre colunas (%)</label><input id="table-columns" class="input-control" placeholder="Automático"><small class="field-hint">Posições a partir da esquerda da página, em ordem crescente. Exemplo: 35,65 cria três colunas.</small></div>
+            <p class="field-hint">A detecção usa o alinhamento do texto. Cada página vira uma tabela. Confira a prévia e corrija as células antes de exportar; ajuste as divisórias se as colunas não coincidirem. Para digitalizações, aplique OCR primeiro.</p>
+            <div id="table-review" class="hidden">
+              <div class="form-row"><label for="table-review-page">Tabela para revisar</label><select id="table-review-page" class="input-control"></select></div>
+              <div id="table-grid" class="table-grid" role="region" aria-label="Prévia editável da tabela" tabindex="0"></div>
+              <div class="table-review-navigation"><button id="table-prev" type="button" class="btn">Linhas anteriores</button><span id="table-row-status" role="status"></span><button id="table-next" type="button" class="btn">Próximas linhas</button></div>
+              <div class="form-row"><label for="table-format">Formato da planilha</label><select id="table-format" class="input-control"><option value="xlsx">XLSX (uma aba por página)</option><option value="csv">CSV (separador ponto e vírgula; ZIP para várias páginas)</option></select></div>
+              <button id="table-export" class="btn" type="button">Exportar tabelas revisadas</button>
+              <p class="field-hint">Valores são exportados como texto para preservar zeros à esquerda, datas e vírgulas decimais. Fórmulas não são executadas.</p>
+            </div>
+          </div>
+
+          <p id="conversion-progress" class="field-hint" role="status"></p>
+        </div>
+
+        <div id="tab-revisao" class="tab-pane">
+          <div class="form-row"><label for="select-sub-revisao">Revisão e lote</label><select id="select-sub-revisao" class="input-control"><option value="comparar">Comparar PDFs</option><option value="lote">Processar em lote</option></select></div>
+          <div id="compare-options">
+            <div class="form-row"><label for="compare-file">Segundo PDF (versão nova)</label><input id="compare-file" class="input-control" type="file" accept=".pdf,application/pdf"><span id="compare-file-name" class="field-hint">Abra a versão original no editor e escolha a versão nova aqui.</span></div>
+            <p class="field-hint">Compara texto e aparência por número de página, até 100 páginas por documento. Páginas inseridas podem deslocar as correspondências. Anexos, metadados e validade de assinaturas não são comparados.</p>
+            <div id="compare-result" class="hidden"><p id="compare-summary" role="status"></p><div class="form-row"><label for="compare-page">Página para revisar</label><select id="compare-page" class="input-control"></select></div><p id="compare-page-status" class="field-hint"></p><div id="compare-images" class="compare-images"></div><div id="compare-text" class="compare-text" aria-label="Diferenças de texto"></div><button id="compare-export" class="btn" type="button">Baixar relatório HTML</button></div>
+          </div>
+          <div id="batch-options" class="hidden">
+            <div class="form-row"><label for="batch-files">Adicionar PDFs ao lote</label><input id="batch-files" class="input-control" type="file" accept=".pdf,application/pdf" multiple></div><div id="batch-file-list"></div>
+            <div class="form-row"><label for="batch-operation">Nova etapa</label><select id="batch-operation" class="input-control"><option value="compressao/comprimir">Comprimir PDF</option><option value="paginas/girar">Girar páginas</option><option value="anotacoes/marca-dagua">Marca-d’água</option><option value="anotacoes/numerar">Numerar páginas</option><option value="formularios/achatar">Fixar formulários</option></select></div><div id="batch-step-options"></div><button id="batch-add-step" class="btn" type="button">Adicionar etapa à sequência</button><ol id="batch-step-list"></ol>
+            <div class="batch-template-actions"><button id="batch-save-flow" class="btn" type="button">Salvar sequência</button><label for="batch-load-flow" class="field-hint">Carregar sequência JSON</label><input id="batch-load-flow" type="file" class="input-control" accept="application/json,.json"></div>
+            <p class="field-hint">Até 20 PDFs, 100 MB por arquivo e 200 MB no total. Cada arquivo passa pela sequência na ordem indicada. Erros individuais são registrados e o lote continua. Cancelar preserva os resultados já concluídos para download.</p><div id="batch-report" role="status"></div><button id="batch-download" class="btn" type="button" disabled>Baixar resultados e relatório em ZIP</button>
+          </div>
+          <p id="review-progress" class="field-hint" role="status"></p>
+        </div>
+
         <div class="action-buttons">
           <button id="btn-executar-acao" class="btn btn-success">Pré-visualizar</button>
+          <button id="btn-aplicar-previa" class="btn" type="button" disabled>Aplicar e continuar</button>
+          <button id="btn-cancelar" class="btn" type="button" disabled>Cancelar operação</button>
+          <button id="btn-desfazer" class="btn" type="button" disabled>Desfazer</button>
+          <button id="btn-refazer" class="btn" type="button" disabled>Refazer</button>
+          <button id="btn-restaurar" class="btn" type="button" disabled>Restaurar original</button>
+          <small id="history-status" class="field-hint" aria-live="polite"></small>
           <button id="btn-baixar-previa" class="btn btn-download" type="button" disabled>Baixar PDF</button>
         </div>
       </div>
@@ -268,6 +424,8 @@
           <button class="tool-card tab-btn" type="button" data-tab="tab-formularios" aria-label="Formulários"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="1"/><path d="M8 8h8M8 12h2m3 0h3M8 16h2m3 0h3"/></svg></span><span class="tool-card-copy"><strong>Formulários</strong><span>Preencha e finalize os campos do PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
           <button class="tool-card tab-btn" type="button" data-tab="tab-seguranca" aria-label="Proteção e tamanho"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="tool-card-copy"><strong>Proteção e tamanho</strong><span>Comprima o arquivo ou gerencie sua senha.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
           <button class="tool-card tab-btn" type="button" data-tab="tab-juntar" aria-label="Juntar PDFs"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M8 7h12v14H8zM4 17V3h12"/><path d="M11 11h6M11 15h6"/></svg></span><span class="tool-card-copy"><strong>Juntar PDFs</strong><span>Reúna seus arquivos em um só documento.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-conversao" aria-label="Converter arquivos"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16m-4-4 4 4-4 4M20 17H4m4-4-4 4 4 4"/></svg></span><span class="tool-card-copy"><strong>Converter arquivos</strong><span>Transforme PDFs em imagens ou texto e imagens em PDF.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
+          <button class="tool-card tab-btn" type="button" data-tab="tab-revisao" aria-label="Comparar e processar em lote"><span class="tool-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 4h7v16H3zM14 4h7v16h-7zM6 8h1m10 0h1M6 12h1m10 0h1M6 16h1m10 0h1"/></svg></span><span class="tool-card-copy"><strong>Comparar e processar em lote</strong><span>Revise alterações e execute sequências em vários PDFs.</span></span><span class="tool-card-indicator" aria-hidden="true">↗</span></button>
         </nav>
       </section>
       <section class="viewer-workspace" aria-label="Documento PDF">
@@ -329,7 +487,7 @@
       </div>
 
       <div id="canvas-container" class="canvas-container">
-        <div class="pdf-page-surface"><canvas id="pdf-canvas"></canvas><div id="signature-layer"></div><div id="text-target-layer" role="group" aria-label="Linhas de texto editáveis"></div></div>
+        <div class="pdf-page-surface"><canvas id="pdf-canvas"></canvas><div id="signature-layer"></div><div id="content-placement-layer"></div><div id="region-layer" aria-label="Área de seleção no documento"></div><div id="text-target-layer" role="group" aria-label="Linhas de texto editáveis"></div></div>
       </div>
     </section>
       <div id="feedback-message" class="feedback-message hidden" role="status" aria-live="polite"></div>
